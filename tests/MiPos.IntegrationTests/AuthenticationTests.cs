@@ -132,6 +132,18 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
 
         await AssertCurrentUserOperationsAsync(client, first, other, firstPassword);
 
+        var cashierRoleId = await dbContext.Roles
+            .Where(role => role.BusinessId == first.BusinessId && role.Code == RoleCodes.Cashier)
+            .Select(role => role.Id).SingleAsync();
+        await dbContext.Users.Where(user => user.Id == first.Id)
+            .ExecuteUpdateAsync(users => users.SetProperty(user => user.RoleId, cashierRoleId));
+
+        var currentProfile = await client.GetFromJsonAsync<ApiResponse<JsonElement>>(ProfilePath);
+        Assert.Equal(RoleCodes.Cashier, currentProfile!.Data.GetProperty("roleCode").GetString());
+        Assert.Equal("Cajero", currentProfile.Data.GetProperty("roleName").GetString());
+        Assert.Equal(new[] { PermissionCodes.CashRegisterOpenClose, PermissionCodes.PosSell },
+            currentProfile.Data.GetProperty("permissions").EnumerateArray().Select(permission => permission.GetString()));
+
         MiPosApiFactory.Authorize(api, client, first.BusinessId);
         using var createdBranch = await client.PostAsJsonAsync($"/api/v1/businesses/{first.BusinessId}/branches",
             new { name = "Principal" });
@@ -147,11 +159,12 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
         Assert.Equal(HttpStatusCode.OK, original.StatusCode);
         var envelope = await original.Content.ReadFromJsonAsync<ApiResponse<JsonElement>>();
         Assert.Null(envelope!.Error);
-        Assert.Equal(new[] { "businessId", "email", "firstName", "id", "lastName", "roleCode", "username" },
+        Assert.Equal(new[] { "businessId", "email", "firstName", "id", "lastName", "permissions", "roleCode", "roleName", "username" },
             envelope.Data.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
         Assert.Equal(first.Id, envelope.Data.GetProperty("id").GetGuid());
         Assert.Equal(first.BusinessId, envelope.Data.GetProperty("businessId").GetGuid());
         Assert.Equal(RoleCodes.Administrator, envelope.Data.GetProperty("roleCode").GetString());
+        Assert.Equal("Administrador", envelope.Data.GetProperty("roleName").GetString());
 
         using var duplicate = await client.PutAsJsonAsync(ProfilePath, new
         {

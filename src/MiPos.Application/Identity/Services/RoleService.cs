@@ -24,6 +24,8 @@ public class RoleService(IMiPosDbContext dbContext, IRequestContext requestConte
                 Code = role.Code,
                 Name = role.Name,
                 IsActive = role.IsActive,
+                UsersCount = dbContext.Users.Count(user => user.BusinessId == role.BusinessId &&
+                    user.RoleId == role.Id && user.DeletedAt == null),
                 Permissions = (
                     from assignment in dbContext.RolePermissions
                     join permission in QueryPermissions() on assignment.PermissionId equals permission.Id

@@ -77,10 +77,13 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         var employee = (await created.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
         Assert.Equal("Employee", employee.Username);
         Assert.Equal(RoleCodes.Cashier, employee.RoleCode);
+        Assert.Equal(cashierRole.Name, employee.RoleName);
         Assert.True(employee.IsActive);
         var employeePath = $"{UsersPath}/{employee.Id}";
         await AuthorizeAsync(employeeClient, "EMPLOYEE", password);
-        Assert.Equal(employee.Id, Assert.Single(await ListUsersAsync(employeeClient)).Id);
+        var listedEmployee = Assert.Single(await ListUsersAsync(employeeClient));
+        Assert.Equal(employee.Id, listedEmployee.Id);
+        Assert.Equal(cashierRole.Name, listedEmployee.RoleName);
 
         using var duplicate = await client.PostAsJsonAsync(UsersPath, new
         {
@@ -112,6 +115,7 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
 
         using var updated = await client.PutAsJsonAsync(employeePath, profile);
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        Assert.True((await updated.Content.ReadFromJsonAsync<ApiResponse<bool>>())!.Data);
         Assert.Empty(await ListUsersAsync(client));
         var updatedEmployee = await database.Users.AsNoTracking().SingleAsync(user => user.Id == employee.Id);
         Assert.Equal("supervisor", updatedEmployee.Username);

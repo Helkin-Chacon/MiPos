@@ -9,4 +9,6 @@ public class UserProfileResponse
     public required string Email { get; set; }
     public Guid BusinessId { get; set; }
     public required string RoleCode { get; set; }
+    public required string RoleName { get; set; }
+    public List<string> Permissions { get; set; } = [];
 }

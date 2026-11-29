@@ -31,6 +31,7 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
                 Email = user.Email,
                 RoleId = user.RoleId,
                 RoleCode = role.Code,
+                RoleName = role.Name,
                 IsActive = user.IsActive
             }).ToListAsync(cancellationToken);
     }
@@ -64,6 +65,7 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
             Email = user.Email,
             RoleId = user.RoleId,
             RoleCode = role.Code,
+            RoleName = role.Name,
             IsActive = user.IsActive
         };
     }
@@ -113,19 +115,29 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
 
     public async Task<UserProfileResponse> GetCurrentUserAsync(CancellationToken cancellationToken)
     {
-        return await (
+        var result = await (
             from user in QueryCurrentUser().AsNoTracking()
             join role in dbContext.Roles on new { user.RoleId, user.BusinessId } equals new { RoleId = role.Id, role.BusinessId }
-            select new UserProfileResponse
+            select new
             {
-                Id = user.Id,
-                Username = user.Username,
-                FirstName = user.FirstName,
-                LastName = user.LastName,
-                Email = user.Email,
-                BusinessId = user.BusinessId,
-                RoleCode = role.Code
+                user.RoleId,
+                Profile = new UserProfileResponse
+                {
+                    Id = user.Id,
+                    Username = user.Username,
+                    FirstName = user.FirstName,
+                    LastName = user.LastName,
+                    Email = user.Email,
+                    BusinessId = user.BusinessId,
+                    RoleCode = role.Code,
+                    RoleName = role.Name
+                }
             }).SingleOrDefaultAsync(cancellationToken) ?? throw UserNotFound();
+
+        result.Profile.Permissions = await RolePermissionQueries
+            .GetPermissionCodes(dbContext, result.Profile.BusinessId, result.RoleId)
+            .ToListAsync(cancellationToken);
+        return result.Profile;
     }
 
     public async Task UpdateProfileAsync(UpdateProfileRequest request, CancellationToken cancellationToken)

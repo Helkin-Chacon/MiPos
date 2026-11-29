@@ -37,12 +37,8 @@ public class AuthenticationService(IMiPosDbContext dbContext, IPasswordHasher<Us
             return null;
         }
 
-        var permissions = await (
-            from assignment in dbContext.RolePermissions
-            join permission in dbContext.Permissions on assignment.PermissionId equals permission.Id
-            where assignment.BusinessId == user.BusinessId && assignment.RoleId == user.RoleId
-            orderby permission.Code
-            select permission.Code).ToListAsync(cancellationToken);
+        var permissions = await RolePermissionQueries.GetPermissionCodes(dbContext, user.BusinessId, user.RoleId)
+            .ToListAsync(cancellationToken);
 
         return new AuthenticatedUser
         {

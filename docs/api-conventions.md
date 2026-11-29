@@ -306,6 +306,8 @@ check ownership using the authenticated business claim. Access to protected
 endpoints requires a valid JWT. Role and permission enforcement is deferred.
 
 Authenticated users can read their current profile with `GET /api/v1/users/me`.
+The profile includes `roleName` and `permissions`, an array of permission
+codes ordered by code for the user's current role in their business.
 Send `username`, `firstName`, `lastName`, and `email` together to update
 the profile with `PUT /api/v1/users/me`. All four fields are required.
 Use `PUT /api/v1/users/me/password` for `currentPassword` and `newPassword`.
@@ -356,7 +358,7 @@ operations.
 | `PATCH /api/v1/users/{userId}/status` | `isActive` | 200 with `data: true` |
 
 All request fields shown are required. GET and POST return `id`, `username`,
-`firstName`, `lastName`, `email`, `roleId`, `roleCode`, and `isActive`.
+`firstName`, `lastName`, `email`, `roleId`, `roleCode`, `roleName`, and `isActive`.
 An inaccessible user returns 404. An invalid role or self-deactivation returns
 422. A duplicate username or an operation that would remove the last active
 administrator returns 409.
@@ -373,7 +375,9 @@ authenticated business.
 | `PUT /api/v1/roles/{roleId}/permissions` | `permissionIds` | 200 with `data: true` |
 
 Each permission includes `id`, `code`, `name`, and `description`. Each role
-includes `id`, `code`, `name`, `isActive`, and `permissions`.
+includes `id`, `code`, `name`, `isActive`, `usersCount`, and `permissions`.
+The count includes active and inactive users in the business and excludes
+logically deleted users.
 The PUT request replaces the full set of assignments. An empty list clears
 the assignments. An inaccessible role returns 404. Unknown or duplicate
 permissions and changes to the `ADMINISTRATOR` role return 422. Concurrent

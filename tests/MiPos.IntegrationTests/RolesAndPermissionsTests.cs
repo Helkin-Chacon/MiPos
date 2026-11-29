@@ -97,6 +97,30 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
         var createdCashier = await AssertDefaultRolesAsync(context, created.BusinessId, permissions);
         Assert.Equal(4, await context.Roles.Select(role => role.Id).Distinct().CountAsync());
 
+        foreach (var (username, businessId, roleId, isActive, isDeleted) in new[]
+        {
+            ("active", created.BusinessId, createdCashier, true, false),
+            ("inactive", created.BusinessId, createdCashier, false, false),
+            ("deleted", created.BusinessId, createdCashier, true, true),
+            ("foreign", existingBusinessId, existingCashier, true, false)
+        })
+        {
+            context.Users.Add(new User
+            {
+                Id = Guid.NewGuid(),
+                BusinessId = businessId,
+                RoleId = roleId,
+                Username = username,
+                NormalizedUsername = User.NormalizeUsername(username),
+                FirstName = "Ana",
+                Email = $"{username}@example.com",
+                PasswordHash = string.Empty,
+                IsActive = isActive,
+                DeletedAt = isDeleted ? DateTime.UtcNow : null
+            });
+        }
+        await context.SaveChangesAsync();
+
         var sell = permissions[PermissionCodes.PosSell].Id;
         await AssertAssignmentRejectedAsync(context, created.BusinessId, createdCashier, sell, PostgresErrorCodes.UniqueViolation);
         await AssertAssignmentRejectedAsync(context, existingBusinessId, createdCashier, sell, PostgresErrorCodes.ForeignKeyViolation);
@@ -143,6 +167,8 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
         Assert.Equal(2, roles.Count);
         var administrator = Assert.Single(roles, role => role.Code == RoleCodes.Administrator);
         var cashier = Assert.Single(roles, role => role.Code == RoleCodes.Cashier);
+        Assert.Equal(1, administrator.UsersCount);
+        Assert.Equal(2, cashier.UsersCount);
         Assert.Equal(catalog.Select(permission => permission.Id), administrator.Permissions.Select(permission => permission.Id));
         Assert.Equal(createdCashier, cashier.Id);
         Assert.Equal("Cajero", cashier.Name);
