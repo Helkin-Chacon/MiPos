@@ -5,9 +5,9 @@ namespace MiPos.Application.Organization.Requests;
 public class CreateBranchRequest
 {
     [Required]
-    public string Code { get; set; } = string.Empty;
-    [Required]
     public string Name { get; set; } = string.Empty;
+    public int? DepartmentId { get; set; }
+    public int? MunicipalityId { get; set; }
     public string? Address { get; set; }
     public string? Phone { get; set; }
     public int? OperationModeId { get; set; }

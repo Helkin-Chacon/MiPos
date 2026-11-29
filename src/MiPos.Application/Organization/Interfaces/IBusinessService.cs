@@ -7,5 +7,7 @@ public interface IBusinessService
 {
     Task<BusinessResponse> GetBusinessByIdAsync(Guid businessId, CancellationToken cancellationToken);
 
-    Task<BusinessResponse> CreateBusinessAsync(CreateBusinessRequest request, CancellationToken cancellationToken);
+    Task<CreateBusinessResponse> CreateBusinessAsync(CreateBusinessRequest request, CancellationToken cancellationToken);
+
+    Task<BusinessResponse> UpdateBusinessAsync(Guid businessId, UpdateBusinessRequest request, CancellationToken cancellationToken);
 }

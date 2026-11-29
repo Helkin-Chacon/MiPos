@@ -7,8 +7,6 @@ namespace MiPos.Infrastructure.Persistence.Configurations;
 
 internal class BranchConfiguration : IEntityTypeConfiguration<Branch>
 {
-    internal const string CodeIndexName = "ux_branches_business_id_code";
-
     public void Configure(EntityTypeBuilder<Branch> builder)
     {
         builder.ToTable("branches");
@@ -16,8 +14,9 @@ internal class BranchConfiguration : IEntityTypeConfiguration<Branch>
 
         builder.Property(entity => entity.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(entity => entity.BusinessId).HasColumnName("business_id");
-        builder.Property(entity => entity.Code).HasColumnName("code").HasColumnType("varchar").IsRequired();
         builder.Property(entity => entity.Name).HasColumnName("name").HasColumnType("varchar").IsRequired();
+        builder.Property(entity => entity.DepartmentId).HasColumnName("department_id");
+        builder.Property(entity => entity.MunicipalityId).HasColumnName("municipality_id");
         builder.Property(entity => entity.Address).HasColumnName("address").HasColumnType("varchar");
         builder.Property(entity => entity.Phone).HasColumnName("phone").HasColumnType("varchar");
         builder.Property(entity => entity.OperationModeId).HasColumnName("operation_mode_id");
@@ -31,9 +30,14 @@ internal class BranchConfiguration : IEntityTypeConfiguration<Branch>
         builder.Property(entity => entity.Version).HasColumnName("version").HasDefaultValue(1L).IsConcurrencyToken();
 
         builder.HasIndex(entity => new { entity.Id, entity.BusinessId }).IsUnique();
-        builder.HasIndex(entity => new { entity.BusinessId, entity.Code }).IsUnique().HasDatabaseName(CodeIndexName);
         builder.HasOne(entity => entity.Business).WithMany().HasForeignKey(entity => entity.BusinessId)
             .OnDelete(DeleteBehavior.NoAction).HasConstraintName("fk_branches_business_id");
+        builder.HasIndex(entity => entity.DepartmentId);
+        builder.HasIndex(entity => entity.MunicipalityId);
+        builder.HasOne<Typology>().WithMany().HasForeignKey(entity => entity.DepartmentId)
+            .OnDelete(DeleteBehavior.NoAction).HasConstraintName("fk_branches_department_id");
+        builder.HasOne<Typology>().WithMany().HasForeignKey(entity => entity.MunicipalityId)
+            .OnDelete(DeleteBehavior.NoAction).HasConstraintName("fk_branches_municipality_id");
         builder.HasOne<Typology>().WithMany().HasForeignKey(entity => entity.OperationModeId)
             .OnDelete(DeleteBehavior.NoAction).HasConstraintName("fk_branches_operation_mode_id");
     }

@@ -19,6 +19,10 @@ internal class TypologyConfiguration : IEntityTypeConfiguration<Typology>
         builder.Property(typology => typology.SortOrder).HasColumnName("sort_order").HasColumnType("integer").HasDefaultValue(0);
         builder.Property(typology => typology.IsActive).HasColumnName("is_active").HasColumnType("boolean").HasDefaultValue(true);
         builder.HasIndex(typology => new { typology.GroupId, typology.Code }).IsUnique();
+        builder.Property(typology => typology.ParentId).HasColumnName("parent_id");
+        builder.HasIndex(typology => typology.ParentId);
+        builder.HasOne<Typology>().WithMany().HasForeignKey(typology => typology.ParentId)
+            .OnDelete(DeleteBehavior.NoAction).HasConstraintName("fk_typologies_parent_id");
         builder.HasData(TypologySeed.Values);
     }
 }

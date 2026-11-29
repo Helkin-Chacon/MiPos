@@ -123,11 +123,12 @@ Aplica las migraciones sobre la base que hayas configurado para la instalación:
 dotnet ef database update --project src/MiPos.Infrastructure --startup-project src/MiPos.Api
 ```
 
-El login requiere un negocio, un rol y un usuario activos. La creación de
-un negocio desde `POST /api/v1/businesses` requiere un JWT y el objeto
-`administrator` con `username`, `password`, `firstName`, `lastName` y
-`email`. El username es único en toda la base de datos. El servidor crea el
-usuario inicial con el rol `ADMINISTRATOR` y guarda su contraseña como hash.
+El login requiere un negocio, un rol y un usuario activos.
+`POST /api/v1/businesses` recibe los datos del negocio y los objetos
+`branch` y `administrator`. El servidor registra los tres en una transacción
+y devuelve `businessId`, `branchId` y `administratorId`. El username es único
+en toda la base de datos. El usuario inicial recibe el rol `ADMINISTRATOR`
+y su contraseña se guarda como hash.
 
 Con la API disponible por HTTPS, envía `POST /api/v1/auth/login` con
 `Content-Type: application/json` y el cuerpo

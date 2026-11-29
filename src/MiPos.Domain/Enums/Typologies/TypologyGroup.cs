@@ -11,5 +11,7 @@ public enum TypologyGroup
     CashRegisterMovementType = 7,
     InventoryMovementType = 8,
     PrinterConnectionType = 9,
-    PrintDocumentType = 10
+    PrintDocumentType = 10,
+    Department = 11,
+    Municipality = 12
 }

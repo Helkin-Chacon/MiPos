@@ -10,4 +10,6 @@ public interface IBranchService
     Task<BranchResponse> GetBranchByIdAsync(Guid businessId, Guid branchId, CancellationToken cancellationToken);
 
     Task<BranchResponse> CreateBranchAsync(Guid businessId, CreateBranchRequest request, CancellationToken cancellationToken);
+
+    Task<BranchResponse> UpdateBranchAsync(Guid businessId, Guid branchId, UpdateBranchRequest request, CancellationToken cancellationToken);
 }

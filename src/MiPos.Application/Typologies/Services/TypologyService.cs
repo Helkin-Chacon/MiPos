@@ -8,12 +8,17 @@ namespace MiPos.Application.Typologies.Services;
 
 public class TypologyService(IMiPosDbContext dbContext) : ITypologyService
 {
-    public async Task<List<TypologyResponse>> GetTypologiesAsync(int? groupId, CancellationToken cancellationToken)
+    public async Task<List<TypologyResponse>> GetTypologiesAsync(int? groupId, int? parentId, CancellationToken cancellationToken)
     {
         var query = dbContext.Typologies.AsNoTracking();
         if (groupId is int requestedGroupId)
         {
             query = query.Where(typology => typology.GroupId == requestedGroupId);
+        }
+
+        if (parentId is int requestedParentId)
+        {
+            query = query.Where(typology => typology.ParentId == requestedParentId);
         }
 
         return await query
@@ -24,6 +29,7 @@ public class TypologyService(IMiPosDbContext dbContext) : ITypologyService
             {
                 Id = typology.Id,
                 GroupId = typology.GroupId,
+                ParentId = typology.ParentId,
                 Code = typology.Code,
                 Name = typology.Name,
                 Description = typology.Description,
@@ -43,6 +49,7 @@ public class TypologyService(IMiPosDbContext dbContext) : ITypologyService
         {
             Id = typology.Id,
             GroupId = typology.GroupId,
+            ParentId = typology.ParentId,
             Code = typology.Code,
             Name = typology.Name,
             Description = typology.Description,

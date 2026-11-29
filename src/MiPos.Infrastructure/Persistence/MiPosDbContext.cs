@@ -50,11 +50,6 @@ public class MiPosDbContext(DbContextOptions<MiPosDbContext> options)
             {
                 case UserConfiguration.UsernameIndexName:
                     throw new ConflictException("Usuario duplicado", "Ese nombre de usuario ya está en uso.");
-                case BusinessConfiguration.CodeIndexName:
-                    throw new ConflictException("Código de negocio duplicado", "Ya existe un negocio con ese código.");
-                case BranchConfiguration.CodeIndexName:
-                    throw new ConflictException("Código de establecimiento duplicado",
-                        "Ya existe un establecimiento con ese código en el negocio.");
                 default:
                     throw;
             }

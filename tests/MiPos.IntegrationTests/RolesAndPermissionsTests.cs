@@ -13,7 +13,6 @@ using MiPos.Application.Organization.Requests;
 using MiPos.Application.Organization.Services;
 using MiPos.Domain.Constants.Identity;
 using MiPos.Domain.Entities.Identity;
-using MiPos.Domain.Entities.Organization;
 using MiPos.Infrastructure.Persistence;
 using Npgsql;
 
@@ -72,21 +71,19 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
         var migrator = context.GetService<IMigrator>();
         await migrator.MigrateAsync("20261125032346_AddBusinessesAndBranches");
 
-        var existing = new Business
-        {
-            Id = Guid.NewGuid(), Code = "existing", Name = "Negocio existente",
-            CountryCode = "CO", CurrencyCode = "COP", TimeZone = "America/Bogota"
-        };
-        context.Businesses.Add(existing);
-        await context.SaveChangesAsync();
+        var existingBusinessId = Guid.NewGuid();
+        await context.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO businesses (id, code, name, country_code, currency_code, time_zone)
+            VALUES ({existingBusinessId}, 'existing', 'Negocio existente', 'CO', 'COP', 'America/Bogota')
+            """);
         await migrator.MigrateAsync();
         await migrator.MigrateAsync();
 
-        var service = new BusinessService(context, new PasswordHasher<User>());
+        var service = new BusinessService(context, new PasswordHasher<User>(), new BranchService(context));
         var created = await service.CreateBusinessAsync(new CreateBusinessRequest
         {
-            Code = "new", Name = "Negocio nuevo",
-            CountryCode = "CO", CurrencyCode = "COP", TimeZone = "America/Bogota",
+            Name = "Negocio nuevo",
+            Branch = new InitialBranchRequest { Name = "Principal" },
             Administrator = new InitialAdministratorRequest
             {
                 Username = "admin", FirstName = "Ana", LastName = "Gómez", Email = "admin@example.com",
@@ -96,14 +93,14 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
 
         var permissions = await context.Permissions.ToDictionaryAsync(permission => permission.Code);
         Assert.Equal(InitialCodes, permissions.Keys.Order(StringComparer.Ordinal));
-        var existingCashier = await AssertDefaultRolesAsync(context, existing.Id, permissions);
-        var createdCashier = await AssertDefaultRolesAsync(context, created.Id, permissions);
+        var existingCashier = await AssertDefaultRolesAsync(context, existingBusinessId, permissions);
+        var createdCashier = await AssertDefaultRolesAsync(context, created.BusinessId, permissions);
         Assert.Equal(4, await context.Roles.Select(role => role.Id).Distinct().CountAsync());
 
         var sell = permissions[PermissionCodes.PosSell].Id;
-        await AssertAssignmentRejectedAsync(context, created.Id, createdCashier, sell, PostgresErrorCodes.UniqueViolation);
-        await AssertAssignmentRejectedAsync(context, existing.Id, createdCashier, sell, PostgresErrorCodes.ForeignKeyViolation);
-        await AssertAssignmentRejectedAsync(context, created.Id, createdCashier, Guid.NewGuid(), PostgresErrorCodes.ForeignKeyViolation);
+        await AssertAssignmentRejectedAsync(context, created.BusinessId, createdCashier, sell, PostgresErrorCodes.UniqueViolation);
+        await AssertAssignmentRejectedAsync(context, existingBusinessId, createdCashier, sell, PostgresErrorCodes.ForeignKeyViolation);
+        await AssertAssignmentRejectedAsync(context, created.BusinessId, createdCashier, Guid.NewGuid(), PostgresErrorCodes.ForeignKeyViolation);
 
         await context.RolePermissions
             .Where(assignment => assignment.RoleId == existingCashier && assignment.PermissionId == sell)
@@ -126,7 +123,7 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
         using var api = factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
             config.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:DefaultConnection"] = connection })));
         using var client = api.CreateClient();
-        MiPosApiFactory.Authorize(api, client, created.Id);
+        MiPosApiFactory.Authorize(api, client, created.BusinessId);
 
         using var catalogResponse = await client.GetAsync(PermissionsPath);
         Assert.Equal(HttpStatusCode.OK, catalogResponse.StatusCode);

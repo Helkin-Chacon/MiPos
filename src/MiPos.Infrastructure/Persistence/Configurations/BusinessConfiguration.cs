@@ -6,16 +6,15 @@ namespace MiPos.Infrastructure.Persistence.Configurations;
 
 internal class BusinessConfiguration : IEntityTypeConfiguration<Business>
 {
-    internal const string CodeIndexName = "ux_businesses_code";
-
     public void Configure(EntityTypeBuilder<Business> builder)
     {
         builder.ToTable("businesses");
         builder.HasKey(entity => entity.Id);
 
         builder.Property(entity => entity.Id).HasColumnName("id").ValueGeneratedNever();
-        builder.Property(entity => entity.Code).HasColumnName("code").HasColumnType("varchar").IsRequired();
         builder.Property(entity => entity.Name).HasColumnName("name").HasColumnType("varchar").IsRequired();
+        builder.Property(entity => entity.LogoPath).HasColumnName("logo_path").HasColumnType("varchar(500)").HasMaxLength(500);
+        builder.Property(entity => entity.Email).HasColumnName("email").HasColumnType("varchar(254)").HasMaxLength(254);
         builder.Property(entity => entity.LegalName).HasColumnName("legal_name").HasColumnType("varchar");
         builder.Property(entity => entity.TaxIdentification).HasColumnName("tax_identification").HasColumnType("varchar");
         builder.Property(entity => entity.CountryCode).HasColumnName("country_code").HasColumnType("char(2)").IsRequired();
@@ -27,6 +26,5 @@ internal class BusinessConfiguration : IEntityTypeConfiguration<Business>
         builder.Property(entity => entity.DeletedAt).HasColumnName("deleted_at");
         builder.Property(entity => entity.Version).HasColumnName("version").HasDefaultValue(1L).IsConcurrencyToken();
 
-        builder.HasIndex(entity => entity.Code).IsUnique().HasDatabaseName(CodeIndexName);
     }
 }

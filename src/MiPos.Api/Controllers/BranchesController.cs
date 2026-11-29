@@ -45,4 +45,12 @@ public class BranchesController(IBranchService service, IRequestContext requestC
         return CreatedAtAction(nameof(GetBranchById), new { branchId = branch.Id },
             new ApiResponse<BranchResponse> { Data = branch });
     }
+
+    [HttpPut("{branchId:guid}")]
+    public async Task<ActionResult<ApiResponse<BranchResponse>>> UpdateBranch(
+        Guid branchId, UpdateBranchRequest request, CancellationToken cancellationToken)
+    {
+        var result = await service.UpdateBranchAsync(requestContext.BusinessId, branchId, request, cancellationToken);
+        return Ok(new ApiResponse<BranchResponse> { Data = result });
+    }
 }

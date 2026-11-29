@@ -284,8 +284,8 @@ such as products, categories, payment methods, roles, or permissions.
 ### Roles and permissions
 
 Seed the global permission catalog with fixed GUIDs and EF Core `HasData`.
-The business creation use case stages its default roles and assignments
-and saves them together with the business in one EF Core transaction.
+Initial registration saves the business, its first branch, and its initial
+administrator with default roles and assignments in one EF Core transaction.
 The `AddRolesAndPermissions` migration provisions existing businesses.
 Its PostgreSQL trigger grants newly inserted catalog entries to existing
 administrator roles. Deploy catalog migrations with the API stopped so

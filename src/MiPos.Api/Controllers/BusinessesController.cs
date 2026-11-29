@@ -25,10 +25,25 @@ public class BusinessesController(IBusinessService service, IRequestContext requ
     }
 
     [HttpPost]
-    public async Task<ActionResult<ApiResponse<BusinessResponse>>> CreateBusiness(CreateBusinessRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<ApiResponse<CreateBusinessResponse>>> CreateBusiness(
+        CreateBusinessRequest request, CancellationToken cancellationToken)
     {
-        var business = await service.CreateBusinessAsync(request, cancellationToken);
-        return CreatedAtAction(nameof(GetBusinessById), new { businessId = business.Id },
-            new ApiResponse<BusinessResponse> { Data = business });
+        var result = await service.CreateBusinessAsync(request, cancellationToken);
+        return CreatedAtAction(nameof(GetBusinessById), new { businessId = result.BusinessId },
+            new ApiResponse<CreateBusinessResponse> { Data = result });
+    }
+
+    [Authorize]
+    [HttpPut("{businessId:guid}")]
+    public async Task<ActionResult<ApiResponse<BusinessResponse>>> UpdateBusiness(
+        Guid businessId, UpdateBusinessRequest request, CancellationToken cancellationToken)
+    {
+        if (businessId != requestContext.BusinessId)
+        {
+            return NotFound();
+        }
+
+        var result = await service.UpdateBusinessAsync(businessId, request, cancellationToken);
+        return Ok(new ApiResponse<BusinessResponse> { Data = result });
     }
 }

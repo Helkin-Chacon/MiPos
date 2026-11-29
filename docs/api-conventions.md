@@ -313,6 +313,36 @@ Successful updates return `data: true`. A duplicate username returns 409
 and an incorrect current password returns 422. Existing JWTs remain valid until
 their original expiration after a password change.
 
+### Business contact and branch location
+
+Business and branch contracts identify each record by its UUID.
+
+Initial registration sends the business details, `branch`, and
+`administrator` together to `POST /api/v1/businesses`. The endpoint creates
+all three in one transaction and returns 201 with `businessId`, `branchId`,
+and `administratorId` in `data`. The server sets the business country to
+`CO`, currency to `COP`, and both time zones to `America/Bogota`. The
+business and its first branch start active.
+
+Send the complete set of editable fields for each PUT. Both operations
+require a JWT from the owning business.
+
+| Endpoint | Editable fields |
+| --- | --- |
+| `PUT /api/v1/businesses/{businessId}` | `name`, `legalName`, `taxIdentification`, `countryCode`, `currencyCode`, `timeZone`, `logoPath`, `email`, `isActive` |
+| `PUT /api/v1/branches/{branchId}` | `name`, `address`, `phone`, `operationModeId`, `usesTables`, `inventoryEnabled`, `departmentId`, `municipalityId`, `timeZone`, `isActive` |
+
+Null clears nullable fields. A null branch time zone inherits the business
+time zone, and a null operation mode uses the existing default, `CASH_REGISTER_ONLY`.
+`logoPath` stores a reference of up to 500 characters and `email` accepts
+up to 254 characters. A municipality requires its active parent department.
+Invalid geography returns 422.
+
+The typology catalog supports `groupId` and `parentId` together. Use group
+11 for departments and Bogotá D. C., or group 12 with the department's
+typology ID as `parentId` for its municipalities. The official DIVIPOLA
+codes are returned as strings and retain their leading zeros.
+
 ### Business user administration
 
 These endpoints require a valid JWT. The authenticated business scopes all

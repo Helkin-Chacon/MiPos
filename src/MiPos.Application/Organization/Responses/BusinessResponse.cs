@@ -3,8 +3,9 @@ namespace MiPos.Application.Organization.Responses;
 public class BusinessResponse
 {
     public Guid Id { get; set; }
-    public string Code { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
+    public string? LogoPath { get; set; }
+    public string? Email { get; set; }
     public string? LegalName { get; set; }
     public string? TaxIdentification { get; set; }
     public string CountryCode { get; set; } = string.Empty;

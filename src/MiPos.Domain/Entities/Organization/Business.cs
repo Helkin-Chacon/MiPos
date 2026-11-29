@@ -3,8 +3,9 @@ namespace MiPos.Domain.Entities.Organization;
 public class Business
 {
     public Guid Id { get; set; }
-    public required string Code { get; set; }
     public required string Name { get; set; }
+    public string? LogoPath { get; set; }
+    public string? Email { get; set; }
     public string? LegalName { get; set; }
     public string? TaxIdentification { get; set; }
     public required string CountryCode { get; set; }

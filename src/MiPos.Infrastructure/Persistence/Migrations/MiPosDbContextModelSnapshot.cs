@@ -296,11 +296,6 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("business_id");
 
-                    b.Property<string>("Code")
-                        .IsRequired()
-                        .HasColumnType("varchar")
-                        .HasColumnName("code");
-
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -310,6 +305,10 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("DeletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
+
+                    b.Property<int?>("DepartmentId")
+                        .HasColumnType("integer")
+                        .HasColumnName("department_id");
 
                     b.Property<bool>("InventoryEnabled")
                         .ValueGeneratedOnAdd()
@@ -322,6 +321,10 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(true)
                         .HasColumnName("is_active");
+
+                    b.Property<int?>("MunicipalityId")
+                        .HasColumnType("integer")
+                        .HasColumnName("municipality_id");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -361,9 +364,9 @@ namespace MiPos.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("BusinessId", "Code")
-                        .IsUnique()
-                        .HasDatabaseName("ux_branches_business_id_code");
+                    b.HasIndex("DepartmentId");
+
+                    b.HasIndex("MunicipalityId");
 
                     b.HasIndex("Id", "BusinessId")
                         .IsUnique();
@@ -376,11 +379,6 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
-
-                    b.Property<string>("Code")
-                        .IsRequired()
-                        .HasColumnType("varchar")
-                        .HasColumnName("code");
 
                     b.Property<string>("CountryCode")
                         .IsRequired()
@@ -402,6 +400,11 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
 
+                    b.Property<string>("Email")
+                        .HasMaxLength(254)
+                        .HasColumnType("varchar(254)")
+                        .HasColumnName("email");
+
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -411,6 +414,11 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                     b.Property<string>("LegalName")
                         .HasColumnType("varchar")
                         .HasColumnName("legal_name");
+
+                    b.Property<string>("LogoPath")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)")
+                        .HasColumnName("logo_path");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -440,10 +448,6 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnName("version");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("Code")
-                        .IsUnique()
-                        .HasDatabaseName("ux_businesses_code");
 
                     b.ToTable("businesses", (string)null);
                 });
@@ -478,6 +482,10 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("varchar")
                         .HasColumnName("name");
 
+                    b.Property<int?>("ParentId")
+                        .HasColumnType("integer")
+                        .HasColumnName("parent_id");
+
                     b.Property<int>("SortOrder")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -485,6 +493,8 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnName("sort_order");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ParentId");
 
                     b.HasIndex("GroupId", "Code")
                         .IsUnique();
@@ -900,12 +910,33 @@ namespace MiPos.Infrastructure.Persistence.Migrations
 
                     b.HasOne("MiPos.Domain.Entities.Typologies.Typology", null)
                         .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_branches_department_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Typologies.Typology", null)
+                        .WithMany()
+                        .HasForeignKey("MunicipalityId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_branches_municipality_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Typologies.Typology", null)
+                        .WithMany()
                         .HasForeignKey("OperationModeId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("fk_branches_operation_mode_id");
 
                     b.Navigation("Business");
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.Typologies.Typology", b =>
+                {
+                    b.HasOne("MiPos.Domain.Entities.Typologies.Typology", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_typologies_parent_id");
                 });
 #pragma warning restore 612, 618
         }

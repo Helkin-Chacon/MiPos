@@ -46,7 +46,8 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         Assert.StartsWith("mipos_test_", new NpgsqlConnectionStringBuilder(connection).Database);
         var options = new DbContextOptionsBuilder<MiPosDbContext>().UseNpgsql(connection).Options;
         await using var database = new MiPosDbContext(options);
-        Assert.True(await database.Database.EnsureCreatedAsync());
+        Assert.Empty(await database.Database.GetAppliedMigrationsAsync());
+        await database.Database.MigrateAsync();
         var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(20));
         var owner = await AddBusinessAsync(database, "own", password);
         var foreign = await AddBusinessAsync(database, "foreign", password);
@@ -158,15 +159,16 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
 
     private static async Task<User> AddBusinessAsync(MiPosDbContext database, string code, string password)
     {
-        var business = await new BusinessService(database, new PasswordHasher<User>()).CreateBusinessAsync(new CreateBusinessRequest
+        var business = await new BusinessService(database, new PasswordHasher<User>(), new BranchService(database)).CreateBusinessAsync(new CreateBusinessRequest
         {
-            Code = code, Name = code, CountryCode = "CO", CurrencyCode = "COP", TimeZone = "America/Bogota",
+            Name = code,
+            Branch = new InitialBranchRequest { Name = "Principal" },
             Administrator = new InitialAdministratorRequest
             {
                 Username = $"admin-{code}", FirstName = "Ana", LastName = "Ruiz", Email = $"admin-{code}@example.com", Password = password
             }
         }, CancellationToken.None);
-        return await database.Users.SingleAsync(user => user.BusinessId == business.Id);
+        return await database.Users.SingleAsync(user => user.BusinessId == business.BusinessId);
     }
 
     private static async Task AuthorizeAsync(HttpClient client, string username, string password)

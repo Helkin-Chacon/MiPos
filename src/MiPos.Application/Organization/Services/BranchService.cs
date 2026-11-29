@@ -17,7 +17,8 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
 
         var branches = await dbContext.Branches.AsNoTracking().Include(branch => branch.Business)
             .Where(branch => branch.BusinessId == businessId && branch.DeletedAt == null && branch.Business.DeletedAt == null)
-            .OrderBy(branch => branch.Code)
+            .OrderBy(branch => branch.Name)
+            .ThenBy(branch => branch.Id)
             .ToListAsync(cancellationToken);
 
         return branches.ConvertAll(ToResponse);
@@ -43,14 +44,16 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
         }
 
         var operationModeId = await GetOperationModeIdAsync(request.OperationModeId, cancellationToken);
+        await ValidateLocationAsync(request.DepartmentId, request.MunicipalityId, cancellationToken);
         var timeZone = GetTimeZone(request.TimeZone);
         var now = DateTime.UtcNow;
         var branch = new Branch
         {
             Id = Guid.NewGuid(),
             BusinessId = businessId,
-            Code = request.Code,
             Name = request.Name,
+            DepartmentId = request.DepartmentId,
+            MunicipalityId = request.MunicipalityId,
             Address = request.Address,
             Phone = request.Phone,
             OperationModeId = operationModeId,
@@ -65,6 +68,55 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
         dbContext.Branches.Add(branch);
         await dbContext.SaveChangesAsync(cancellationToken);
         return ToResponse(branch, business.TimeZone);
+    }
+
+    public async Task<BranchResponse> UpdateBranchAsync(
+        Guid businessId, Guid branchId, UpdateBranchRequest request, CancellationToken cancellationToken)
+    {
+        var branch = await dbContext.Branches.Include(branch => branch.Business)
+            .SingleOrDefaultAsync(branch => branch.Id == branchId && branch.BusinessId == businessId &&
+                branch.DeletedAt == null && branch.Business.DeletedAt == null, cancellationToken)
+            ?? throw new NotFoundException("Establecimiento no encontrado", "No existe un establecimiento con ese identificador.");
+
+        await ValidateLocationAsync(request.DepartmentId, request.MunicipalityId, cancellationToken);
+        var operationModeId = await GetOperationModeIdAsync(request.OperationModeId, cancellationToken);
+        var timeZone = GetTimeZone(request.TimeZone);
+        branch.Name = request.Name;
+        branch.Address = request.Address;
+        branch.Phone = request.Phone;
+        branch.OperationModeId = operationModeId;
+        branch.UsesTables = request.UsesTables;
+        branch.InventoryEnabled = request.InventoryEnabled;
+        branch.DepartmentId = request.DepartmentId;
+        branch.MunicipalityId = request.MunicipalityId;
+        branch.TimeZone = timeZone;
+        branch.IsActive = request.IsActive;
+        branch.UpdatedAt = DateTime.UtcNow;
+        branch.Version++;
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return ToResponse(branch);
+    }
+
+    private async Task ValidateLocationAsync(int? departmentId, int? municipalityId, CancellationToken cancellationToken)
+    {
+        if (municipalityId.HasValue && !departmentId.HasValue)
+        {
+            throw new BusinessValidationException("Departamento requerido", "Selecciona el departamento del municipio.");
+        }
+
+        if (departmentId is int department && !await dbContext.Typologies.AnyAsync(typology =>
+                typology.Id == department && typology.GroupId == (int)TypologyGroup.Department && typology.IsActive,
+                cancellationToken))
+        {
+            throw new BusinessValidationException("Departamento inválido", "Selecciona un departamento activo.");
+        }
+
+        if (municipalityId is int municipality && !await dbContext.Typologies.AnyAsync(typology =>
+                typology.Id == municipality && typology.GroupId == (int)TypologyGroup.Municipality &&
+                typology.IsActive && typology.ParentId == departmentId, cancellationToken))
+        {
+            throw new BusinessValidationException("Municipio inválido", "Selecciona un municipio activo del departamento.");
+        }
     }
 
     private async Task<Business> GetBusinessAsync(Guid businessId, CancellationToken cancellationToken)
@@ -114,8 +166,9 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
         {
             Id = branch.Id,
             BusinessId = branch.BusinessId,
-            Code = branch.Code,
             Name = branch.Name,
+            DepartmentId = branch.DepartmentId,
+            MunicipalityId = branch.MunicipalityId,
             Address = branch.Address,
             Phone = branch.Phone,
             OperationModeId = branch.OperationModeId,

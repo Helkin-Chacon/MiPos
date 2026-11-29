@@ -13,14 +13,16 @@ public class TypologiesController(
     ITypologyService service) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<ApiResponse<List<TypologyResponse>>>> GetTypologies([FromQuery] int? groupId, CancellationToken cancellationToken)
+    [AllowAnonymous]
+    public async Task<ActionResult<ApiResponse<List<TypologyResponse>>>> GetTypologies([FromQuery] int? groupId, [FromQuery] int? parentId, CancellationToken cancellationToken)
     {
-        var typologies = await service.GetTypologiesAsync(groupId, cancellationToken);
+        var typologies = await service.GetTypologiesAsync(groupId, parentId, cancellationToken);
 
         return Ok(new ApiResponse<List<TypologyResponse>> { Data = typologies });
     }
 
     [HttpGet("{typologyId:int}")]
+    [AllowAnonymous]
     public async Task<ActionResult<ApiResponse<TypologyResponse>>> GetTypologyById(int typologyId, CancellationToken cancellationToken)
     {
         var typology = await service.GetTypologyByIdAsync(typologyId, cancellationToken);

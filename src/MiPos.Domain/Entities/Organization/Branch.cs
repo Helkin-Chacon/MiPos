@@ -5,8 +5,9 @@ public class Branch
     public Guid Id { get; set; }
     public Guid BusinessId { get; set; }
     public Business Business { get; set; } = null!;
-    public required string Code { get; set; }
     public required string Name { get; set; }
+    public int? DepartmentId { get; set; }
+    public int? MunicipalityId { get; set; }
     public string? Address { get; set; }
     public string? Phone { get; set; }
     public int OperationModeId { get; set; }

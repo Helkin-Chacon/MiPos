@@ -88,7 +88,8 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
         var connection = Environment.GetEnvironmentVariable(ConnectionVariable)!;
         Assert.StartsWith("mipos_test_", new NpgsqlConnectionStringBuilder(connection).Database);
         await using var dbContext = new MiPosDbContext(new DbContextOptionsBuilder<MiPosDbContext>().UseNpgsql(connection).Options);
-        Assert.True(await dbContext.Database.EnsureCreatedAsync());
+        Assert.Empty(await dbContext.Database.GetAppliedMigrationsAsync());
+        await dbContext.Database.MigrateAsync();
         var firstPassword = NewPassword();
         var first = await AddAdministratorAsync(dbContext, "market", firstPassword);
         var otherPassword = NewPassword();
@@ -133,10 +134,10 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
 
         MiPosApiFactory.Authorize(api, client, first.BusinessId);
         using var createdBranch = await client.PostAsJsonAsync($"/api/v1/businesses/{first.BusinessId}/branches",
-            new { code = "main", name = "Principal" });
+            new { name = "Principal" });
         Assert.Equal(HttpStatusCode.Created, createdBranch.StatusCode);
         using var foreignWrite = await client.PostAsJsonAsync($"/api/v1/businesses/{other.BusinessId}/branches",
-            new { code = "main", name = "Principal" });
+            new { name = "Principal" });
         await ErrorHandlingTests.AssertApiError(foreignWrite, 404);
     }
 
@@ -210,12 +211,13 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
 
     private static async Task<User> AddAdministratorAsync(MiPosDbContext dbContext, string code, string password)
     {
-        var business = await new BusinessService(dbContext, new PasswordHasher<User>()).CreateBusinessAsync(new CreateBusinessRequest
+        var business = await new BusinessService(dbContext, new PasswordHasher<User>(), new BranchService(dbContext)).CreateBusinessAsync(new CreateBusinessRequest
         {
-            Code = code, Name = code, CountryCode = "CO", CurrencyCode = "COP", TimeZone = "America/Bogota",
+            Name = code,
+            Branch = new InitialBranchRequest { Name = "Principal" },
             Administrator = new InitialAdministratorRequest { Username = $"admin-{code}", FirstName = "Ana", LastName = "Gómez", Email = $"admin-{code}@example.com", Password = password }
         }, CancellationToken.None);
-        return await dbContext.Users.SingleAsync(user => user.BusinessId == business.Id);
+        return await dbContext.Users.SingleAsync(user => user.BusinessId == business.BusinessId);
     }
 
     private static string NewPassword() => Convert.ToHexString(RandomNumberGenerator.GetBytes(20));
