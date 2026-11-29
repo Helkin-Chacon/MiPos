@@ -14,27 +14,12 @@ namespace MiPos.Application.Identity.Services;
 public class UserService(IMiPosDbContext dbContext, IRequestContext requestContext, IPasswordHasher<User> passwordHasher)
     : IUserService
 {
-    public Task<List<UserResponse>> GetUsersAsync(CancellationToken cancellationToken)
-    {
-        return (
-            from user in QueryBusinessUsers().AsNoTracking()
-            join role in dbContext.Roles on new { user.RoleId, user.BusinessId }
-                equals new { RoleId = role.Id, role.BusinessId }
-            where role.Code != RoleCodes.Administrator
-            orderby user.NormalizedUsername
-            select new UserResponse
-            {
-                Id = user.Id,
-                Username = user.Username,
-                FirstName = user.FirstName,
-                LastName = user.LastName,
-                Email = user.Email,
-                RoleId = user.RoleId,
-                RoleCode = role.Code,
-                RoleName = role.Name,
-                IsActive = user.IsActive
-            }).ToListAsync(cancellationToken);
-    }
+    public Task<List<UserResponse>> GetUsersAsync(CancellationToken cancellationToken) =>
+        QueryUserDetails(null).ToListAsync(cancellationToken);
+
+    public async Task<UserResponse> GetUserByIdAsync(Guid userId, CancellationToken cancellationToken) =>
+        await QueryUserDetails(userId)
+            .SingleOrDefaultAsync(cancellationToken) ?? throw BusinessUserNotFound();
 
     public async Task<UserResponse> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken)
     {
@@ -51,7 +36,7 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
             Email = request.Email.Trim(),
             PasswordHash = string.Empty
         };
-        await EnsureUsernameAvailableAsync(user.Id, user.NormalizedUsername, cancellationToken);
+        await UserDetails.EnsureUsernameAvailableAsync(dbContext, user.Id, user.NormalizedUsername, cancellationToken);
         user.PasswordHash = passwordHasher.HashPassword(user, request.Password);
         dbContext.Users.Add(user);
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -80,9 +65,9 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
             await EnsureAnotherActiveAdministratorAsync(user, cancellationToken);
         }
 
-        await ApplyProfileAsync(user, request, cancellationToken);
+        await UserDetails.UpdateAsync(dbContext, user, request.Username, request.FirstName, request.LastName, request.Email, cancellationToken);
         user.RoleId = role.Id;
-        await SaveUserAsync(user, cancellationToken);
+        await UserDetails.SaveAsync(dbContext, user, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
 
@@ -109,76 +94,28 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
         }
 
         user.IsActive = isActive;
-        await SaveUserAsync(user, cancellationToken);
+        await UserDetails.SaveAsync(dbContext, user, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
 
-    public async Task<UserProfileResponse> GetCurrentUserAsync(CancellationToken cancellationToken)
-    {
-        var result = await (
-            from user in QueryCurrentUser().AsNoTracking()
-            join role in dbContext.Roles on new { user.RoleId, user.BusinessId } equals new { RoleId = role.Id, role.BusinessId }
-            select new
-            {
-                user.RoleId,
-                Profile = new UserProfileResponse
-                {
-                    Id = user.Id,
-                    Username = user.Username,
-                    FirstName = user.FirstName,
-                    LastName = user.LastName,
-                    Email = user.Email,
-                    BusinessId = user.BusinessId,
-                    RoleCode = role.Code,
-                    RoleName = role.Name
-                }
-            }).SingleOrDefaultAsync(cancellationToken) ?? throw UserNotFound();
-
-        result.Profile.Permissions = await RolePermissionQueries
-            .GetPermissionCodes(dbContext, result.Profile.BusinessId, result.RoleId)
-            .ToListAsync(cancellationToken);
-        return result.Profile;
-    }
-
-    public async Task UpdateProfileAsync(UpdateProfileRequest request, CancellationToken cancellationToken)
-    {
-        var user = await FindCurrentUserAsync(cancellationToken);
-        await ApplyProfileAsync(user, request, cancellationToken);
-        await SaveUserAsync(user, cancellationToken);
-    }
-
-    private async Task ApplyProfileAsync(User user, UpdateProfileRequest request, CancellationToken cancellationToken)
-    {
-        var normalizedUsername = User.NormalizeUsername(request.Username);
-        await EnsureUsernameAvailableAsync(user.Id, normalizedUsername, cancellationToken);
-
-        user.Username = request.Username.Trim();
-        user.NormalizedUsername = normalizedUsername;
-        user.FirstName = request.FirstName.Trim();
-        user.LastName = request.LastName.Trim();
-        user.Email = request.Email.Trim();
-    }
-
-    public async Task ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken)
-    {
-        var user = await FindCurrentUserAsync(cancellationToken);
-        if (passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.CurrentPassword) == PasswordVerificationResult.Failed)
+    private IQueryable<UserResponse> QueryUserDetails(Guid? userId) =>
+        from user in QueryBusinessUsers().AsNoTracking()
+        join role in dbContext.Roles on new { user.RoleId, user.BusinessId }
+            equals new { RoleId = role.Id, role.BusinessId }
+        where userId.HasValue ? user.Id == userId.Value : role.Code != RoleCodes.Administrator
+        orderby user.NormalizedUsername
+        select new UserResponse
         {
-            throw new BusinessValidationException("Contraseña incorrecta", "La contraseña actual no es válida.");
-        }
-
-        user.PasswordHash = passwordHasher.HashPassword(user, request.NewPassword);
-        await SaveUserAsync(user, cancellationToken);
-    }
-
-    private async Task EnsureUsernameAvailableAsync(Guid userId, string normalizedUsername, CancellationToken cancellationToken)
-    {
-        if (await dbContext.Users.AnyAsync(candidate => candidate.Id != userId &&
-            candidate.NormalizedUsername == normalizedUsername, cancellationToken))
-        {
-            throw new ConflictException("Usuario duplicado", "Ese nombre de usuario ya está en uso.");
-        }
-    }
+            Id = user.Id,
+            Username = user.Username,
+            FirstName = user.FirstName,
+            LastName = user.LastName,
+            Email = user.Email,
+            RoleId = user.RoleId,
+            RoleCode = role.Code,
+            RoleName = role.Name,
+            IsActive = user.IsActive
+        };
 
     private IQueryable<User> QueryBusinessUsers()
     {
@@ -186,15 +123,9 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
         return dbContext.Users.Where(user => user.BusinessId == businessId && user.DeletedAt == null);
     }
 
-    private IQueryable<User> QueryCurrentUser()
-    {
-        var userId = requestContext.UserId;
-        return QueryBusinessUsers().Where(user => user.Id == userId && user.IsActive);
-    }
-
     private async Task<User> FindBusinessUserAsync(Guid userId, CancellationToken cancellationToken) =>
         await QueryBusinessUsers().SingleOrDefaultAsync(user => user.Id == userId, cancellationToken)
-            ?? throw new NotFoundException("Usuario no encontrado", "No se encontró el usuario en el negocio.");
+            ?? throw BusinessUserNotFound();
 
     private async Task<Role> FindAssignableRoleAsync(Guid roleId, CancellationToken cancellationToken)
     {
@@ -222,16 +153,6 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
         }
     }
 
-    private async Task<User> FindCurrentUserAsync(CancellationToken cancellationToken) =>
-        await QueryCurrentUser().SingleOrDefaultAsync(cancellationToken) ?? throw UserNotFound();
-
-    private Task SaveUserAsync(User user, CancellationToken cancellationToken)
-    {
-        user.UpdatedAt = DateTime.UtcNow;
-        user.Version++;
-        return dbContext.SaveChangesAsync(cancellationToken);
-    }
-
-    private static NotFoundException UserNotFound() =>
-        new("Usuario no encontrado", "No se encontró el usuario autenticado.");
+    private static NotFoundException BusinessUserNotFound() =>
+        new("Usuario no encontrado", "No se encontró el usuario en el negocio.");
 }

@@ -303,14 +303,15 @@ Send the JWT in `Authorization: Bearer <accessToken>` on protected requests.
 The default lifetime is 12 hours. The token carries the role and permissions
 at issuance, and those claims apply until it expires. Business routes
 check ownership using the authenticated business claim. Access to protected
-endpoints requires a valid JWT. Role and permission enforcement is deferred.
+endpoints requires a valid JWT. User administration also requires the
+`USERS_AND_ROLES_MANAGE` permission claim.
 
-Authenticated users can read their current profile with `GET /api/v1/users/me`.
+Authenticated users can read their current profile with `GET /api/v1/profile`.
 The profile includes `roleName` and `permissions`, an array of permission
 codes ordered by code for the user's current role in their business.
-Send `username`, `firstName`, `lastName`, and `email` together to update
-the profile with `PUT /api/v1/users/me`. All four fields are required.
-Use `PUT /api/v1/users/me/password` for `currentPassword` and `newPassword`.
+Send `username`, `firstName`, `lastName`, and `email` to `PUT /api/v1/profile`.
+Use `PUT /api/v1/profile/password` for `currentPassword` and `newPassword`.
+Both routes identify the user from the JWT.
 Successful updates return `data: true`. A duplicate username returns 409
 and an incorrect current password returns 422. Existing JWTs remain valid until
 their original expiration after a password change.
@@ -347,13 +348,14 @@ codes are returned as strings and retain their leading zeros.
 
 ### Business user administration
 
-These endpoints require a valid JWT. The authenticated business scopes all
-operations.
+These endpoints require a valid JWT with the `USERS_AND_ROLES_MANAGE`
+permission claim. The authenticated business scopes all operations.
 
 | Method and path | Request | Success |
 | --- | --- | --- |
-| `GET /api/v1/users` | | 200 with active and inactive users |
+| `GET /api/v1/users` | | 200 with active and inactive non-administrator users |
 | `POST /api/v1/users` | `username`, `password`, `firstName`, `lastName`, `email`, `roleId` | 201 with the created user |
+| `GET /api/v1/users/{userId}` | | 200 with the selected user |
 | `PUT /api/v1/users/{userId}` | `username`, `firstName`, `lastName`, `email`, `roleId` | 200 with `data: true` |
 | `PATCH /api/v1/users/{userId}/status` | `isActive` | 200 with `data: true` |
 

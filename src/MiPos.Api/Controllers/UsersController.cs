@@ -4,11 +4,11 @@ using MiPos.Api.Responses;
 using MiPos.Application.Identity.Interfaces;
 using MiPos.Application.Identity.Requests;
 using MiPos.Application.Identity.Responses;
+using MiPos.Domain.Constants.Identity;
 
 namespace MiPos.Api.Controllers;
 
 [ApiController]
-[Authorize]
 [Route("api/v1/users")]
 public class UsersController(IUserService users) : ControllerBase
 {
@@ -17,6 +17,13 @@ public class UsersController(IUserService users) : ControllerBase
     {
         var result = await users.GetUsersAsync(cancellationToken);
         return Ok(new ApiResponse<List<UserResponse>> { Data = result });
+    }
+
+    [HttpGet("{userId:guid}")]
+    public async Task<ActionResult<ApiResponse<UserResponse>>> GetUserById(Guid userId, CancellationToken cancellationToken)
+    {
+        var user = await users.GetUserByIdAsync(userId, cancellationToken);
+        return Ok(new ApiResponse<UserResponse> { Data = user });
     }
 
     [HttpPost]
@@ -37,27 +44,6 @@ public class UsersController(IUserService users) : ControllerBase
     public async Task<ActionResult<ApiResponse<bool>>> UpdateUserStatus(Guid userId, UpdateUserStatusRequest request, CancellationToken cancellationToken)
     {
         await users.UpdateUserStatusAsync(userId, request.IsActive!.Value, cancellationToken);
-        return Ok(new ApiResponse<bool> { Data = true });
-    }
-
-    [HttpGet("me")]
-    public async Task<ActionResult<ApiResponse<UserProfileResponse>>> GetCurrentUser(CancellationToken cancellationToken)
-    {
-        var profile = await users.GetCurrentUserAsync(cancellationToken);
-        return Ok(new ApiResponse<UserProfileResponse> { Data = profile });
-    }
-
-    [HttpPut("me")]
-    public async Task<ActionResult<ApiResponse<bool>>> UpdateProfile(UpdateProfileRequest request, CancellationToken cancellationToken)
-    {
-        await users.UpdateProfileAsync(request, cancellationToken);
-        return Ok(new ApiResponse<bool> { Data = true });
-    }
-
-    [HttpPut("me/password")]
-    public async Task<ActionResult<ApiResponse<bool>>> ChangePassword(ChangePasswordRequest request, CancellationToken cancellationToken)
-    {
-        await users.ChangePasswordAsync(request, cancellationToken);
         return Ok(new ApiResponse<bool> { Data = true });
     }
 }

@@ -5,6 +5,7 @@ using Microsoft.IdentityModel.Tokens;
 using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Identity.Interfaces;
 using MiPos.Application.Identity.Services;
+using MiPos.Domain.Constants.Identity;
 using MiPos.Domain.Entities.Identity;
 
 namespace MiPos.Api.Identity;

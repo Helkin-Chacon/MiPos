@@ -24,10 +24,11 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
 
     [Theory]
     [InlineData("GET", UsersPath)]
+    [InlineData("GET", ExampleUserPath)]
     [InlineData("POST", UsersPath)]
     [InlineData("PUT", ExampleUserPath)]
     [InlineData("PATCH", ExampleUserPath + "/status")]
-    public async Task AdministrationRejectsMissingOrInvalidJwt(string method, string path)
+    public async Task AdministrationRequiresJwtAndPermission(string method, string path)
     {
         using var anonymous = factory.CreateClient();
         using var anonymousRequest = new HttpRequestMessage(new HttpMethod(method), path);
@@ -37,10 +38,15 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         using var invalid = await anonymous.SendAsync(invalidRequest);
         await ErrorHandlingTests.AssertApiError(unauthorized, 401);
         await ErrorHandlingTests.AssertApiError(invalid, 401);
+
+        using var unprivileged = MiPosApiFactory.CreateAuthenticatedClient(factory);
+        using var unprivilegedRequest = new HttpRequestMessage(new HttpMethod(method), path);
+        using var forbidden = await unprivileged.SendAsync(unprivilegedRequest);
+        await ErrorHandlingTests.AssertApiError(forbidden, 403);
     }
 
     [PostgresFact]
-    public async Task AuthenticatedUsersManageOnlyTheirOwnBusinessUsers()
+    public async Task AuthorizedUsersManageOnlyTheirOwnBusinessUsers()
     {
         var connection = Environment.GetEnvironmentVariable(ConnectionVariable)!;
         Assert.StartsWith("mipos_test_", new NpgsqlConnectionStringBuilder(connection).Database);
@@ -81,9 +87,22 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         Assert.True(employee.IsActive);
         var employeePath = $"{UsersPath}/{employee.Id}";
         await AuthorizeAsync(employeeClient, "EMPLOYEE", password);
-        var listedEmployee = Assert.Single(await ListUsersAsync(employeeClient));
+        using var employeeList = await employeeClient.GetAsync(UsersPath);
+        await ErrorHandlingTests.AssertApiError(employeeList, 403);
+        using var ownProfile = await employeeClient.PutAsJsonAsync("/api/v1/profile", new
+        {
+            username = employee.Username, firstName = employee.FirstName, lastName = employee.LastName, email = employee.Email
+        });
+        Assert.Equal(HttpStatusCode.OK, ownProfile.StatusCode);
+
+        var listedEmployee = Assert.Single(await ListUsersAsync(client));
         Assert.Equal(employee.Id, listedEmployee.Id);
         Assert.Equal(cashierRole.Name, listedEmployee.RoleName);
+        var employeeDetails = await client.GetFromJsonAsync<ApiResponse<UserResponse>>(employeePath);
+        Assert.Equal(employee.Id, employeeDetails!.Data!.Id);
+        Assert.Equal(cashierRole.Name, employeeDetails.Data.RoleName);
+        using var foreignDetails = await client.GetAsync($"{UsersPath}/{foreign.Id}");
+        await ErrorHandlingTests.AssertApiError(foreignDetails, 404);
 
         using var duplicate = await client.PostAsJsonAsync(UsersPath, new
         {

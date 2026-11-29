@@ -113,8 +113,10 @@ inventory and operation mode apply independently of permissions. Role
 permission updates protect the reserved administrator role and its complete
 set of assignments.
 
-User management currently requires a valid JWT and is scoped to the authenticated
-business. The assigned role must be active and belong to that business. Users
+User management requires a valid JWT with `USERS_AND_ROLES_MANAGE` and is
+scoped to the authenticated business. The profile uses the authenticated user
+and business and requires a valid JWT. The assigned role must be active and
+belong to that business. Users
 cannot deactivate their own account. Deactivation and role changes must preserve
 at least one active administrator in the business.
 

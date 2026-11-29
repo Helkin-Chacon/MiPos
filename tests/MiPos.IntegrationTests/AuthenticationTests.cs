@@ -20,7 +20,7 @@ namespace MiPos.IntegrationTests;
 public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFactory>
 {
     private const string ConnectionVariable = "MIPOS_IDENTITY_TEST_CONNECTION";
-    private const string ProfilePath = "/api/v1/users/me";
+    private const string ProfilePath = "/api/v1/profile";
     private const string LoginPath = "/api/v1/auth/login";
 
     [Theory]
@@ -34,7 +34,7 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
 
-        using var response = await client.GetAsync("/api/v1/typologies");
+        using var response = await client.GetAsync(ProfilePath);
         await ErrorHandlingTests.AssertApiError(response, 401);
         Assert.Equal("Bearer", Assert.Single(response.Headers.WwwAuthenticate).Scheme);
     }
@@ -74,12 +74,16 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
         await ErrorHandlingTests.AssertApiError(response, 400);
     }
 
-    [Fact]
-    public async Task UsernameEndpointIsRemoved()
+    [Theory]
+    [InlineData("GET", "/api/v1/users/me")]
+    [InlineData("PUT", "/api/v1/users/me")]
+    [InlineData("PUT", "/api/v1/users/me/password")]
+    public async Task LegacyProfileRoutesAreRemoved(string method, string path)
     {
         using var client = MiPosApiFactory.CreateAuthenticatedClient(factory);
-        using var response = await client.PutAsJsonAsync(ProfilePath + "/username", new { username = "admin" });
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        using var response = await client.SendAsync(request);
+        await ErrorHandlingTests.AssertApiError(response, 404);
     }
 
     [PostgresFact]
@@ -130,11 +134,10 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
         using var accepted = await client.GetAsync("/api/v1/typologies");
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
 
-        await AssertCurrentUserOperationsAsync(client, first, other, firstPassword);
-
         var cashierRoleId = await dbContext.Roles
             .Where(role => role.BusinessId == first.BusinessId && role.Code == RoleCodes.Cashier)
             .Select(role => role.Id).SingleAsync();
+        await AssertCurrentUserOperationsAsync(client, first, other, cashierRoleId, firstPassword);
         await dbContext.Users.Where(user => user.Id == first.Id)
             .ExecuteUpdateAsync(users => users.SetProperty(user => user.RoleId, cashierRoleId));
 
@@ -153,7 +156,7 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
         await ErrorHandlingTests.AssertApiError(foreignWrite, 404);
     }
 
-    private static async Task AssertCurrentUserOperationsAsync(HttpClient client, User first, User other, string password)
+    private static async Task AssertCurrentUserOperationsAsync(HttpClient client, User first, User other, Guid otherRoleId, string password)
     {
         using var original = await client.GetAsync(ProfilePath);
         Assert.Equal(HttpStatusCode.OK, original.StatusCode);
@@ -184,7 +187,7 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
         using var profileUpdate = await client.PutAsJsonAsync(ProfilePath, new
         {
             username = $" {newUsername} ", firstName = "María", lastName = "Suárez", email = "maria@example.com",
-            userId = other.Id, businessId = other.BusinessId, roleId = other.RoleId, permissions = Array.Empty<string>()
+            userId = other.Id, businessId = other.BusinessId, roleId = otherRoleId, permissions = Array.Empty<string>()
         });
         await AssertUpdatedAsync(profileUpdate);
 
