@@ -49,6 +49,8 @@ internal static class AuthenticationConfiguration
                 };
             });
 
-        services.AddAuthorization();
+        services.AddAuthorization(options => options.AddPolicy(PermissionCodes.UsersAndRolesManage, policy => policy
+            .RequireAuthenticatedUser()
+            .RequireClaim(JwtTokenGenerator.PermissionClaim, PermissionCodes.UsersAndRolesManage)));
     }
 }

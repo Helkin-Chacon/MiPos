@@ -9,6 +9,7 @@ using MiPos.Domain.Constants.Identity;
 namespace MiPos.Api.Controllers;
 
 [ApiController]
+[Authorize(Policy = PermissionCodes.UsersAndRolesManage)]
 [Route("api/v1/users")]
 public class UsersController(IUserService users) : ControllerBase
 {

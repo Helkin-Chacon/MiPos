@@ -285,10 +285,10 @@ such as products, categories, payment methods, roles, or permissions.
 
 Seed the global permission catalog with fixed GUIDs and EF Core `HasData`.
 Initial registration saves the business, its first branch, and its initial
-administrator with default roles and assignments in one EF Core transaction.
+superadministrator with default roles and assignments in one EF Core transaction.
 The `AddRolesAndPermissions` migration provisions existing businesses.
 Its PostgreSQL trigger grants newly inserted catalog entries to existing
-administrator roles. Deploy catalog migrations with the API stopped so
+administrator and superadministrator roles. Deploy catalog migrations with the API stopped so
 business creation reads the complete updated catalog.
 
 Role assignments reference `(role_id, business_id)` to enforce tenant

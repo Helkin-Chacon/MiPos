@@ -17,6 +17,8 @@ public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IE
 
         var (status, title, message) = exception switch
         {
+            ForbiddenException error =>
+                (StatusCodes.Status403Forbidden, "Acceso denegado", error.Message),
             NotFoundException error =>
                 (StatusCodes.Status404NotFound, error.Title, error.Message),
             ConflictException error =>

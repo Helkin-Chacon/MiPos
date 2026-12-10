@@ -127,7 +127,7 @@ El login requiere un negocio, un rol y un usuario activos.
 `POST /api/v1/businesses` recibe los datos del negocio y los objetos
 `branch` y `administrator`. El servidor registra los tres en una transacción
 y devuelve `businessId`, `branchId` y `administratorId`. El username es único
-en toda la base de datos. El usuario inicial recibe el rol `ADMINISTRATOR`
+en toda la base de datos. El usuario inicial recibe el rol `SUPERADMIN`
 y su contraseña se guarda como hash.
 
 Con la API disponible por HTTPS, envía `POST /api/v1/auth/login` con

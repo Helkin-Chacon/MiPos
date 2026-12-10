@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using MiPos.Application.Common.Exceptions;
 using MiPos.Application.Common.Interfaces;
-using MiPos.Application.Identity.Services;
+using MiPos.Application.Identity.Interfaces;
 using MiPos.Application.Organization.Interfaces;
 using MiPos.Application.Organization.Requests;
 using MiPos.Application.Organization.Responses;
@@ -13,7 +13,8 @@ using MiPos.Domain.Enums.Typologies;
 
 namespace MiPos.Application.Organization.Services;
 
-public class BusinessService(IMiPosDbContext dbContext, IPasswordHasher<User> passwordHasher, IBranchService branchService) : IBusinessService
+public class BusinessService(IMiPosDbContext dbContext,
+    IPasswordHasher<User> passwordHasher, IBranchService branchService, IRoleService roleService) : IBusinessService
 {
     public async Task<BusinessResponse> GetBusinessByIdAsync(Guid businessId, CancellationToken cancellationToken)
     {
@@ -78,13 +79,13 @@ public class BusinessService(IMiPosDbContext dbContext, IPasswordHasher<User> pa
             throw new ConflictException("Usuario duplicado", "Ese nombre de usuario ya está en uso.");
         }
 
-        var administratorRole = await DefaultBusinessRoles.AddAsync(dbContext, business, cancellationToken);
+        var superAdminRole = await roleService.AddDefaultRolesAsync(business, cancellationToken);
 
         var administrator = new User
         {
             Id = Guid.NewGuid(),
             BusinessId = business.Id,
-            RoleId = administratorRole.Id,
+            RoleId = superAdminRole.Id,
             Username = request.Administrator.Username.Trim(),
             NormalizedUsername = normalizedUsername,
             FirstName = request.Administrator.FirstName.Trim(),

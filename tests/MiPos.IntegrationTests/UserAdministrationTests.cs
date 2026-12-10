@@ -2,13 +2,11 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using MiPos.Api.Responses;
 using MiPos.Application.Identity.Responses;
 using MiPos.Application.Organization.Requests;
-using MiPos.Application.Organization.Services;
 using MiPos.Domain.Constants.Identity;
 using MiPos.Domain.Entities.Identity;
 using MiPos.Infrastructure.Persistence;
@@ -59,6 +57,10 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         var foreign = await AddBusinessAsync(database, "foreign", password);
         var cashierRole = await database.Roles.SingleAsync(role =>
             role.BusinessId == owner.BusinessId && role.Code == RoleCodes.Cashier);
+
+        var administratorRoleId = await database.Roles.Where(role =>
+            role.BusinessId == owner.BusinessId && role.Code == RoleCodes.Administrator)
+            .Select(role => role.Id).SingleAsync();
 
         using var api = factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
             config.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:DefaultConnection"] = connection })));
@@ -115,7 +117,7 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         var profile = new
         {
             username = "supervisor", firstName = "María", lastName = "López", email = "maria@example.com",
-            roleId = owner.RoleId, businessId = foreign.BusinessId, isActive = false, password = "ignored"
+            roleId = administratorRoleId, businessId = foreign.BusinessId, isActive = false, password = "ignored"
         };
         using var foreignUpdate = await client.PutAsJsonAsync($"{UsersPath}/{foreign.Id}", profile);
         await ErrorHandlingTests.AssertApiError(foreignUpdate, 404);
@@ -124,35 +126,34 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
 
         var ownerStatusPath = $"{UsersPath}/{owner.Id}/status";
         using var lastAdministrator = await client.PatchAsJsonAsync(ownerStatusPath, new { isActive = false });
-        var conflict = await ErrorHandlingTests.AssertApiError(lastAdministrator, 409);
-        Assert.Equal("Último administrador activo", conflict.GetProperty("title").GetString());
+        await ErrorHandlingTests.AssertApiError(lastAdministrator, 403);
         using var lastAdministratorRole = await client.PutAsJsonAsync($"{UsersPath}/{owner.Id}", new
         {
             owner.Username, owner.FirstName, owner.LastName, owner.Email, roleId = cashierRole.Id
         });
-        await ErrorHandlingTests.AssertApiError(lastAdministratorRole, 409);
+        await ErrorHandlingTests.AssertApiError(lastAdministratorRole, 403);
 
         using var updated = await client.PutAsJsonAsync(employeePath, profile);
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         Assert.True((await updated.Content.ReadFromJsonAsync<ApiResponse<bool>>())!.Data);
-        Assert.Empty(await ListUsersAsync(client));
+        Assert.Equal(RoleCodes.Administrator, Assert.Single(await ListUsersAsync(client)).RoleCode);
         var updatedEmployee = await database.Users.AsNoTracking().SingleAsync(user => user.Id == employee.Id);
         Assert.Equal("supervisor", updatedEmployee.Username);
         Assert.Equal("María", updatedEmployee.FirstName);
         Assert.Equal("López", updatedEmployee.LastName);
         Assert.Equal("maria@example.com", updatedEmployee.Email);
-        Assert.Equal(owner.RoleId, updatedEmployee.RoleId);
+        Assert.Equal(administratorRoleId, updatedEmployee.RoleId);
         Assert.True(updatedEmployee.IsActive);
         await AuthorizeAsync(employeeClient, updatedEmployee.Username, password);
 
         using var selfDeactivation = await client.PatchAsJsonAsync(ownerStatusPath, new { isActive = false });
-        await ErrorHandlingTests.AssertApiError(selfDeactivation, 422);
+        await ErrorHandlingTests.AssertApiError(selfDeactivation, 403);
         using var missingStatus = await client.PatchAsJsonAsync(employeePath + "/status", new { });
         await ErrorHandlingTests.AssertApiError(missingStatus, 400);
         using var deactivated = await client.PatchAsJsonAsync(employeePath + "/status", new { isActive = false });
         Assert.Equal(HttpStatusCode.OK, deactivated.StatusCode);
         Assert.False(await database.Users.Where(user => user.Id == employee.Id).Select(user => user.IsActive).SingleAsync());
-        Assert.Empty(await ListUsersAsync(employeeClient));
+        Assert.False(Assert.Single(await ListUsersAsync(client)).IsActive);
         using var disabledLogin = await employeeClient.PostAsJsonAsync("/api/v1/auth/login",
             new { username = updatedEmployee.Username, password });
         await ErrorHandlingTests.AssertApiError(disabledLogin, 401);
@@ -162,27 +163,66 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         Assert.True(await database.Users.Where(user => user.Id == employee.Id).Select(user => user.IsActive).SingleAsync());
         await AuthorizeAsync(employeeClient, updatedEmployee.Username, password);
 
-        var demotions = await Task.WhenAll(
-            client.PutAsJsonAsync($"{UsersPath}/{owner.Id}", new
-            {
-                owner.Username, owner.FirstName, owner.LastName, owner.Email, roleId = cashierRole.Id
-            }),
-            employeeClient.PutAsJsonAsync(employeePath, new
-            {
-                updatedEmployee.Username, updatedEmployee.FirstName, updatedEmployee.LastName, updatedEmployee.Email,
-                roleId = cashierRole.Id
-            }));
-        using var ownerDemotion = demotions[0];
-        using var employeeDemotion = demotions[1];
-        Assert.Single(demotions, response => response.StatusCode == HttpStatusCode.OK);
-        Assert.Single(demotions, response => response.StatusCode == HttpStatusCode.Conflict);
-        Assert.Equal(1, await database.Users.CountAsync(user =>
-            user.BusinessId == owner.BusinessId && user.IsActive && user.RoleId == owner.RoleId));
+        var newAdministrator = new
+        {
+            username = "another-admin", password, firstName = "Ana", lastName = "Ruiz",
+            email = "another-admin@example.com", roleId = administratorRoleId
+        };
+        using var forbiddenAdministrator = await employeeClient.PostAsJsonAsync(UsersPath, newAdministrator);
+        await ErrorHandlingTests.AssertApiError(forbiddenAdministrator, 403);
+        using var allowedAdministrator = await client.PostAsJsonAsync(UsersPath, newAdministrator);
+        Assert.Equal(HttpStatusCode.Created, allowedAdministrator.StatusCode);
+        var otherAdministrator = (await allowedAdministrator.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
+        var otherAdministratorPath = $"{UsersPath}/{otherAdministrator.Id}";
+        Assert.Equal(employee.Id, Assert.Single(await ListUsersAsync(employeeClient)).Id);
+        Assert.Contains(await ListUsersAsync(client), user => user.Id == otherAdministrator.Id);
+
+        using var hiddenAdministrator = await employeeClient.GetAsync(otherAdministratorPath);
+        await ErrorHandlingTests.AssertApiError(hiddenAdministrator, 404);
+        using var visibleAdministrator = await client.GetAsync(otherAdministratorPath);
+        Assert.Equal(HttpStatusCode.OK, visibleAdministrator.StatusCode);
+
+        var administratorUpdate = new
+        {
+            otherAdministrator.Username, firstName = "María", otherAdministrator.LastName,
+            otherAdministrator.Email, roleId = administratorRoleId
+        };
+        using var forbiddenUpdate = await employeeClient.PutAsJsonAsync(otherAdministratorPath, administratorUpdate);
+        await ErrorHandlingTests.AssertApiError(forbiddenUpdate, 403);
+        using var forbiddenDeactivation = await employeeClient.PatchAsJsonAsync(otherAdministratorPath + "/status",
+            new { isActive = false });
+        await ErrorHandlingTests.AssertApiError(forbiddenDeactivation, 403);
+
+        using var allowedUpdate = await client.PutAsJsonAsync(otherAdministratorPath, administratorUpdate);
+        Assert.Equal(HttpStatusCode.OK, allowedUpdate.StatusCode);
+        using var allowedDeactivation = await client.PatchAsJsonAsync(otherAdministratorPath + "/status",
+            new { isActive = false });
+        Assert.Equal(HttpStatusCode.OK, allowedDeactivation.StatusCode);
+
+        using var forbiddenOwner = await client.PostAsJsonAsync(UsersPath, new
+        {
+            username = "another-owner", password, firstName = "Ana", lastName = "Ruiz",
+            email = "another-owner@example.com", roleId = owner.RoleId
+        });
+        await ErrorHandlingTests.AssertApiError(forbiddenOwner, 403);
+
+        using var cashierResponse = await employeeClient.PostAsJsonAsync(UsersPath, new
+        {
+            username = "another-cashier", password, firstName = "Ana", lastName = "Ruiz",
+            email = "another-cashier@example.com", roleId = cashierRole.Id
+        });
+        Assert.Equal(HttpStatusCode.Created, cashierResponse.StatusCode);
+        var cashier = (await cashierResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
+        using var forbiddenPromotion = await employeeClient.PutAsJsonAsync($"{UsersPath}/{cashier.Id}", new
+        {
+            cashier.Username, cashier.FirstName, cashier.LastName, cashier.Email, roleId = administratorRoleId
+        });
+        await ErrorHandlingTests.AssertApiError(forbiddenPromotion, 403);
     }
 
     private static async Task<User> AddBusinessAsync(MiPosDbContext database, string code, string password)
     {
-        var business = await new BusinessService(database, new PasswordHasher<User>(), new BranchService(database)).CreateBusinessAsync(new CreateBusinessRequest
+        var business = await MiPosApiFactory.CreateBusinessService(database).CreateBusinessAsync(new CreateBusinessRequest
         {
             Name = code,
             Branch = new InitialBranchRequest { Name = "Principal" },

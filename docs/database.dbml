@@ -141,7 +141,7 @@ Table devices {
 Table roles {
   id uuid [pk]
   business_id uuid [not null]
-  code varchar [not null, note: 'E.g. ADMINISTRATOR, SUPERVISOR or CASHIER']
+  code varchar [not null, note: 'E.g. SUPERADMIN, ADMINISTRATOR or CASHIER']
   name varchar [not null]
   is_active boolean [not null, default: true]
   created_at timestamptz [not null, default: `now()`]

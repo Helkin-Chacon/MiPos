@@ -143,7 +143,7 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         var administrator = await setup.Users.SingleAsync(user => user.Id == registration.AdministratorId);
         Assert.Equal(business.Id, administrator.BusinessId);
         var administratorRole = await setup.Roles.SingleAsync(role => role.Id == administrator.RoleId);
-        Assert.Equal(RoleCodes.Administrator, administratorRole.Code);
+        Assert.Equal(RoleCodes.SuperAdmin, administratorRole.Code);
         Assert.Equal(business.Id, administratorRole.BusinessId);
         Assert.Equal("ADMIN@MARKET", administrator.NormalizedUsername);
         Assert.Equal(request.Administrator.FirstName, administrator.FirstName);
@@ -187,7 +187,7 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         Assert.Equal("Usuario duplicado", duplicateError.GetProperty("title").GetString());
         Assert.Equal(1, await setup.Businesses.CountAsync());
         Assert.Equal(1, await setup.Branches.CountAsync());
-        Assert.Equal(2, await setup.Roles.CountAsync());
+        Assert.Equal(3, await setup.Roles.CountAsync());
         Assert.Equal(assignmentsBeforeFailure, await setup.RolePermissions.CountAsync());
         Assert.Equal(1, await setup.Users.CountAsync());
 

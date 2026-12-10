@@ -24,6 +24,7 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
     public async Task<UserResponse> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken)
     {
         var role = await FindAssignableRoleAsync(request.RoleId!.Value, cancellationToken);
+        await EnsureRoleAssignmentAllowedAsync(role, cancellationToken);
         var user = new User
         {
             Id = Guid.NewGuid(),
@@ -59,9 +60,11 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
     {
         await using var transaction = await dbContext.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         var user = await FindBusinessUserAsync(userId, cancellationToken);
+        await EnsureUserIsEditableAsync(user, cancellationToken);
         var role = await FindAssignableRoleAsync(request.RoleId!.Value, cancellationToken);
         if (user.RoleId != role.Id)
         {
+            await EnsureRoleAssignmentAllowedAsync(role, cancellationToken);
             await EnsureAnotherActiveAdministratorAsync(user, cancellationToken);
         }
 
@@ -75,6 +78,7 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
     {
         await using var transaction = await dbContext.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         var user = await FindBusinessUserAsync(userId, cancellationToken);
+        await EnsureUserIsEditableAsync(user, cancellationToken);
         if (user.IsActive == isActive)
         {
             return;
@@ -98,24 +102,31 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
         await transaction.CommitAsync(cancellationToken);
     }
 
-    private IQueryable<UserResponse> QueryUserDetails(Guid? userId) =>
-        from user in QueryBusinessUsers().AsNoTracking()
-        join role in dbContext.Roles on new { user.RoleId, user.BusinessId }
-            equals new { RoleId = role.Id, role.BusinessId }
-        where userId.HasValue ? user.Id == userId.Value : role.Code != RoleCodes.Administrator
-        orderby user.NormalizedUsername
-        select new UserResponse
-        {
-            Id = user.Id,
-            Username = user.Username,
-            FirstName = user.FirstName,
-            LastName = user.LastName,
-            Email = user.Email,
-            RoleId = user.RoleId,
-            RoleCode = role.Code,
-            RoleName = role.Name,
-            IsActive = user.IsActive
-        };
+    private IQueryable<UserResponse> QueryUserDetails(Guid? userId)
+    {
+        var actorId = requestContext.UserId;
+        var superAdmin = QueryCurrentSuperAdmin();
+
+        return from user in QueryBusinessUsers().AsNoTracking()
+               join role in dbContext.Roles on new { user.RoleId, user.BusinessId }
+                   equals new { RoleId = role.Id, role.BusinessId }
+               where (userId.HasValue ? user.Id == userId.Value : role.Code != RoleCodes.SuperAdmin)
+                   && ((role.Code != RoleCodes.Administrator && role.Code != RoleCodes.SuperAdmin)
+                       || user.Id == actorId || superAdmin.Any())
+               orderby user.NormalizedUsername
+               select new UserResponse
+               {
+                   Id = user.Id,
+                   Username = user.Username,
+                   FirstName = user.FirstName,
+                   LastName = user.LastName,
+                   Email = user.Email,
+                   RoleId = user.RoleId,
+                   RoleCode = role.Code,
+                   RoleName = role.Name,
+                   IsActive = user.IsActive
+               };
+    }
 
     private IQueryable<User> QueryBusinessUsers()
     {
@@ -135,6 +146,49 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
             ?? throw new BusinessValidationException("Rol inválido", "Selecciona un rol activo del negocio.");
     }
 
+    private async Task EnsureRoleAssignmentAllowedAsync(Role role, CancellationToken cancellationToken)
+    {
+        if (role.Code == RoleCodes.SuperAdmin)
+        {
+            throw new ForbiddenException("El rol de superadministrador se asigna al registrar el negocio.");
+        }
+
+        if (role.Code == RoleCodes.Administrator && !await QueryCurrentSuperAdmin().AnyAsync(cancellationToken))
+        {
+            throw new ForbiddenException("Solo el superadministrador puede asignar el rol de administrador.");
+        }
+    }
+
+    private IQueryable<Guid> QueryCurrentSuperAdmin()
+    {
+        var actorId = requestContext.UserId;
+        return from user in QueryBusinessUsers()
+               join role in dbContext.Roles on new { user.RoleId, user.BusinessId }
+                   equals new { RoleId = role.Id, role.BusinessId }
+               where user.Id == actorId && user.IsActive && role.IsActive && role.DeletedAt == null
+                   && role.Code == RoleCodes.SuperAdmin
+               select user.Id;
+    }
+
+    private async Task EnsureUserIsEditableAsync(User user, CancellationToken cancellationToken)
+    {
+        var roleCode = await dbContext.Roles
+            .Where(role => role.Id == user.RoleId && role.BusinessId == user.BusinessId)
+            .Select(role => role.Code)
+            .SingleAsync(cancellationToken);
+
+        if (roleCode == RoleCodes.SuperAdmin)
+        {
+            throw new ForbiddenException("El superadministrador solo puede editar sus datos desde su perfil.");
+        }
+
+        if (roleCode == RoleCodes.Administrator && user.Id != requestContext.UserId &&
+            !await QueryCurrentSuperAdmin().AnyAsync(cancellationToken))
+        {
+            throw new ForbiddenException("Solo el superadministrador puede gestionar a otros administradores.");
+        }
+    }
+
     private async Task EnsureAnotherActiveAdministratorAsync(User user, CancellationToken cancellationToken)
     {
         if (!user.IsActive)
@@ -146,8 +200,13 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
             role.BusinessId == user.BusinessId && role.Code == RoleCodes.Administrator &&
             role.IsActive && role.DeletedAt == null, cancellationToken);
 
-        if (isAdministrator && !await QueryBusinessUsers().AnyAsync(candidate =>
-            candidate.Id != user.Id && candidate.RoleId == user.RoleId && candidate.IsActive, cancellationToken))
+        if (isAdministrator && !await (
+            from candidate in QueryBusinessUsers()
+            join role in dbContext.Roles on new { candidate.RoleId, candidate.BusinessId }
+                equals new { RoleId = role.Id, role.BusinessId }
+            where candidate.Id != user.Id && candidate.IsActive && role.IsActive && role.DeletedAt == null &&
+                (role.Code == RoleCodes.Administrator || role.Code == RoleCodes.SuperAdmin)
+            select candidate.Id).AnyAsync(cancellationToken))
         {
             throw new ConflictException("Último administrador activo", "El negocio debe conservar al menos un administrador activo.");
         }

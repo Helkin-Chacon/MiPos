@@ -1,12 +1,18 @@
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MiPos.Api.Identity;
 using MiPos.Application.Identity.Models;
+using MiPos.Application.Identity.Services;
+using MiPos.Application.Organization.Services;
 using MiPos.Domain.Constants.Identity;
+using MiPos.Domain.Entities.Identity;
+using MiPos.Infrastructure.Persistence;
 
 namespace MiPos.IntegrationTests;
 
@@ -21,6 +27,13 @@ public class MiPosApiFactory : WebApplicationFactory<Program>
         }));
     }
 
+    internal static BusinessService CreateBusinessService(MiPosDbContext dbContext)
+    {
+        var requestContext = new RequestContext(new HttpContextAccessor());
+        return new BusinessService(dbContext, new PasswordHasher<User>(), new BranchService(dbContext),
+            new RoleService(dbContext, requestContext));
+    }
+
     internal static HttpClient CreateAuthenticatedClient(WebApplicationFactory<Program> factory)
     {
         var client = factory.CreateClient();
@@ -28,13 +41,13 @@ public class MiPosApiFactory : WebApplicationFactory<Program>
         return client;
     }
 
-    internal static void Authorize(WebApplicationFactory<Program> factory, HttpClient client, Guid businessId)
+    internal static void Authorize(WebApplicationFactory<Program> factory, HttpClient client, Guid businessId, params string[] permissions)
     {
         var generator = factory.Services.GetRequiredService<JwtTokenGenerator>();
         var token = generator.Generate(new AuthenticatedUser
         {
             UserId = Guid.NewGuid(), BusinessId = businessId, RoleCode = RoleCodes.Cashier,
-            Permissions = []
+            Permissions = [.. permissions]
         });
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
     }

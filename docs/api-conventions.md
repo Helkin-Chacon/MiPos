@@ -353,7 +353,7 @@ permission claim. The authenticated business scopes all operations.
 
 | Method and path | Request | Success |
 | --- | --- | --- |
-| `GET /api/v1/users` | | 200 with active and inactive non-administrator users |
+| `GET /api/v1/users` | | 200 with active and inactive employees, including administrators |
 | `POST /api/v1/users` | `username`, `password`, `firstName`, `lastName`, `email`, `roleId` | 201 with the created user |
 | `GET /api/v1/users/{userId}` | | 200 with the selected user |
 | `PUT /api/v1/users/{userId}` | `username`, `firstName`, `lastName`, `email`, `roleId` | 200 with `data: true` |
@@ -361,6 +361,13 @@ permission claim. The authenticated business scopes all operations.
 
 All request fields shown are required. GET and POST return `id`, `username`,
 `firstName`, `lastName`, `email`, `roleId`, `roleCode`, `roleName`, and `isActive`.
+Only the active `SUPERADMIN` can create or promote an `ADMINISTRATOR`.
+Only the active `SUPERADMIN` can view other administrators in the user list
+or by ID, edit them, or change their status. A hidden user returns 404 on
+reads and a forbidden edit or status change returns 403.
+The user management endpoints protect the owner from editing and status
+changes. The owner can edit personal details through the profile endpoints.
+A forbidden assignment or owner mutation returns 403.
 An inaccessible user returns 404. An invalid role or self-deactivation returns
 422. A duplicate username or an operation that would remove the last active
 administrator returns 409.
@@ -368,7 +375,8 @@ administrator returns 409.
 ### Roles and permissions
 
 Each endpoint requires a valid JWT. Role operations are scoped to the
-authenticated business.
+authenticated business. Editing role permissions also requires
+`USERS_AND_ROLES_MANAGE`.
 
 | Method and path | Request | Success |
 | --- | --- | --- |
@@ -382,7 +390,7 @@ The count includes active and inactive users in the business and excludes
 logically deleted users.
 The PUT request replaces the full set of assignments. An empty list clears
 the assignments. An inaccessible role returns 404. Unknown or duplicate
-permissions and changes to the `ADMINISTRATOR` role return 422. Concurrent
+permissions and changes to `ADMINISTRATOR` or `SUPERADMIN` return 422. Concurrent
 edits can return 409.
 
 ## 13. Concurrency and Transactional Operations
