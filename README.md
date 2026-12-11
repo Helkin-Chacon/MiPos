@@ -188,3 +188,50 @@ Actualmente en desarrollo del MVP. Las funcionalidades se implementan progresiva
 ---
 
 **MiPos — Proyecto privado.**
+
+## Logs operativos
+
+En desarrollo, la API escribe archivos JSON Lines diarios en `logs/` en la
+raíz del repositorio. Git ignora esa carpeta. En una instalación, la ruta
+predeterminada es `%ProgramData%\MiPos\Logs` en
+Windows y en la carpeta de datos locales del proceso en otros sistemas. La
+configuración `OperationalLogs:Directory` permite cambiar la ubicación.
+La cuenta que ejecuta la API necesita permisos de escritura y eliminación en
+esa carpeta. Limita la lectura a personal de soporte autorizado.
+
+Los registros de cada usuario están en `users/<userId>/<fecha>.jsonl`.
+Los registros sin usuario autenticado están en `system/<fecha>.jsonl`.
+La API rota los archivos a los 20 MiB y aplica una retención de 14 días con
+un presupuesto total de 1 GiB durante la limpieza periódica.
+
+El endpoint autenticado `POST /api/v1/telemetry/events` recibe `AppEvent` y
+`AppError`. Envía `category` y `deviceDateTime` en UTC, junto con
+`appEvent` para un evento o `message` o `exception` para un error.
+`stackTrace` y `relatedTraceId` son opcionales. Envía mensajes y trazas ya
+depurados de credenciales y datos personales. El estado `204` confirma
+la recepción en la cola local. El registro en disco es asíncrono.
+
+Usa `AppError` para fallos que detecta Flutter, como un timeout antes de
+recibir respuesta. Los estados HTTP devueltos por la API ya se registran
+como `ApiRequest`. Ejemplo de un error detectado en Flutter:
+
+```json
+{
+  "category": "AppError",
+  "appEvent": "checkout.payment_confirmation",
+  "exception": "TimeoutException",
+  "message": "Se agotó el tiempo de espera.",
+  "deviceDateTime": "2026-12-12T15:11:12.123Z"
+}
+```
+
+Flutter puede enviar `X-Device-DateTime` en cada petición con la hora del
+dispositivo en ISO 8601, por ejemplo `2026-12-12T15:11:12.123Z`. La API
+guarda el valor en UTC como `deviceDateTime` del `ApiRequest`. Si el
+encabezado falta o es inválido, el campo queda en `null`.
+
+La API devuelve el identificador de la solicitud en `X-Trace-Id`.
+Soporte puede buscar ese valor en los archivos para relacionar solicitudes
+y excepciones. El campo `response` guarda una copia del JSON de hasta 64 KiB, con
+campos sensibles ocultos. El cuerpo de autenticación, las respuestas sin
+JSON y las que exceden ese tamaño quedan como `null`.

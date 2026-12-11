@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics;
+using MiPos.Api.Logging;
 using Microsoft.EntityFrameworkCore;
 using MiPos.Api.Responses;
 using MiPos.Application.Common.Exceptions;
@@ -6,7 +8,7 @@ using Npgsql;
 
 namespace MiPos.Api.Errors;
 
-public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
+internal class GlobalExceptionHandler(OperationalLogWriter writer) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
@@ -37,9 +39,20 @@ public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IE
         var apiError = ApiError.FromRequest(httpContext, title, message);
         if (status == StatusCodes.Status500InternalServerError)
         {
-            // Exception messages can contain credentials or database details.
-            logger.LogError("Unexpected exception {ExceptionType}. TraceId: {TraceId}",
-                exception.GetType().FullName, apiError.TraceId);
+            var frames = new StackTrace(exception, fNeedFileInfo: false).GetFrames()
+                .Take(20)
+                .Select(frame => frame.GetMethod())
+                .OfType<System.Reflection.MethodBase>()
+                .Select(method => $"{method.DeclaringType?.FullName}.{method.Name}");
+            var entry = new OperationalEventLog
+            {
+                Category = "ApiException",
+                Exception = exception.GetType().FullName,
+                Message = message,
+                StackTrace = string.Join(Environment.NewLine, frames)
+            };
+            entry.SetRequestContext(httpContext);
+            writer.TryWrite(entry);
         }
 
         httpContext.Response.StatusCode = status;

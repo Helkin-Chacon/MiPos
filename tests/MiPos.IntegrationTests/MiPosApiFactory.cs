@@ -18,12 +18,15 @@ namespace MiPos.IntegrationTests;
 
 public class MiPosApiFactory : WebApplicationFactory<Program>
 {
+    protected string LogDirectory { get; } = Path.Combine(Path.GetTempPath(), "MiPosTests", Guid.NewGuid().ToString());
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Jwt:SigningKey"] = key
+            ["Jwt:SigningKey"] = key,
+            ["OperationalLogs:Directory"] = LogDirectory
         }));
     }
 
