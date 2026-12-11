@@ -191,6 +191,13 @@ Actualmente en desarrollo del MVP. Las funcionalidades se implementan progresiva
 
 ## Logs operativos
 
+La clave `OperationalLogs:Enabled` habilita los logs operativos al
+arrancar la API. En Render configura `OperationalLogs__Enabled=false`
+en **Environment** y vuelve a desplegar el servicio. Con ese valor se
+desactivan los archivos, la captura de respuestas y el bloque de
+depuración. El endpoint de telemetría responde `404` a envíos
+autenticados y los errores inesperados se siguen registrando en consola.
+
 En desarrollo, la API escribe archivos JSON Lines diarios en `logs/` en la
 raíz del repositorio. Git ignora esa carpeta. En una instalación, la ruta
 predeterminada es `%ProgramData%\MiPos\Logs` en

@@ -112,6 +112,42 @@ public class OperationalLoggingTests(MiPosApiFactory factory) : IClassFixture<Mi
         }
     }
 
+    [Fact]
+    public async Task DisabledOperationalLogsKeepApiAvailableWithoutWritingFiles()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"MiPosLogs-disabled-{Guid.NewGuid()}");
+        await using (var app = factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["OperationalLogs:Enabled"] = "false",
+                    ["OperationalLogs:Directory"] = path
+                }));
+            builder.ConfigureServices(services =>
+                services.AddControllers().AddApplicationPart(typeof(ErrorProbeController).Assembly));
+        }))
+        {
+            using var client = MiPosApiFactory.CreateAuthenticatedClient(app);
+            using var success = await client.PostAsJsonAsync("/api/v1/test-errors", new { name = "MiPos" });
+            Assert.Equal(HttpStatusCode.OK, success.StatusCode);
+
+            using var failure = await client.GetAsync("/api/v1/test-errors/unexpected");
+            await ErrorHandlingTests.AssertApiError(failure, 500);
+
+            using var telemetry = await client.PostAsJsonAsync("/api/v1/telemetry/events", new
+            {
+                category = "AppEvent",
+                appEvent = "test.disabled_logging",
+                deviceDateTime = DateTimeOffset.UtcNow
+            });
+            var error = await ErrorHandlingTests.AssertApiError(telemetry, 404);
+            Assert.Equal("Telemetría deshabilitada", error.GetProperty("title").GetString());
+        }
+
+        Assert.False(Directory.Exists(path));
+    }
+
     private static JsonElement[] ReadRecords(string directory) =>
         Directory.GetFiles(directory, "*.jsonl").SelectMany(File.ReadLines).Select(line =>
         {

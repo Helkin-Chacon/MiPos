@@ -1,14 +1,16 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics;
-using MiPos.Api.Logging;
 using Microsoft.EntityFrameworkCore;
+using MiPos.Api.Logging;
 using MiPos.Api.Responses;
 using MiPos.Application.Common.Exceptions;
 using Npgsql;
 
 namespace MiPos.Api.Errors;
 
-internal class GlobalExceptionHandler(OperationalLogWriter writer) : IExceptionHandler
+internal class GlobalExceptionHandler(
+    ILogger<GlobalExceptionHandler> logger,
+    OperationalLogWriter writer) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
@@ -37,7 +39,12 @@ internal class GlobalExceptionHandler(OperationalLogWriter writer) : IExceptionH
         };
 
         var apiError = ApiError.FromRequest(httpContext, title, message);
-        if (status == StatusCodes.Status500InternalServerError)
+        if (status == StatusCodes.Status500InternalServerError && !writer.Enabled)
+        {
+            logger.LogError("Unexpected exception {ExceptionType}. TraceId: {TraceId}",
+                exception.GetType().FullName, apiError.TraceId);
+        }
+        else if (status == StatusCodes.Status500InternalServerError)
         {
             var frames = new StackTrace(exception, fNeedFileInfo: false).GetFrames()
                 .Take(20)

@@ -19,8 +19,15 @@ internal class OperationalLogWriter(IConfiguration configuration, IHostEnvironme
     private long lastWarning;
     private DateTime nextCleanupUtc;
 
+    internal bool Enabled { get; } = configuration.GetValue("OperationalLogs:Enabled", true);
+
     internal bool TryWrite(OperationalLog entry)
     {
+        if (!Enabled)
+        {
+            return false;
+        }
+
         if (queue.Writer.TryWrite(entry))
         {
             return true;
@@ -32,6 +39,11 @@ internal class OperationalLogWriter(IConfiguration configuration, IHostEnvironme
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (!Enabled)
+        {
+            return;
+        }
+
         await foreach (var entry in queue.Reader.ReadAllAsync())
         {
             try

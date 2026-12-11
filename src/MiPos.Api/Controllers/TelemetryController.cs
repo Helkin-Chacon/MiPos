@@ -17,10 +17,21 @@ public class TelemetryController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status503ServiceUnavailable)]
     public IActionResult WriteEvent(AppLogRequest request)
     {
+        var writer = HttpContext.RequestServices.GetRequiredService<OperationalLogWriter>();
+        if (!writer.Enabled)
+        {
+            return NotFound(new ApiResponse<object>
+            {
+                Error = ApiError.FromRequest(HttpContext, "Telemetría deshabilitada",
+                    "Este servidor tiene deshabilitados los logs operativos.")
+            });
+        }
+
         var entry = new OperationalEventLog
         {
             Category = request.Category,
@@ -32,7 +43,6 @@ public class TelemetryController : ControllerBase
             RelatedTraceId = request.RelatedTraceId
         };
         entry.SetRequestContext(HttpContext);
-        var writer = HttpContext.RequestServices.GetRequiredService<OperationalLogWriter>();
         if (writer.TryWrite(entry))
         {
             return NoContent();

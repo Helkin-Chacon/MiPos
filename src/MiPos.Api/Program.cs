@@ -102,7 +102,10 @@ builder.Services.AddDbContext<IMiPosDbContext, MiPosDbContext>(options =>
 var app = builder.Build();
 
 app.UseRouting();
-app.UseMiddleware<ApiRequestLoggingMiddleware>();
+if (app.Services.GetRequiredService<OperationalLogWriter>().Enabled)
+{
+    app.UseMiddleware<ApiRequestLoggingMiddleware>();
+}
 app.UseExceptionHandler();
 app.UseStatusCodePages(async context =>
 {
