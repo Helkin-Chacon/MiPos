@@ -191,12 +191,16 @@ Actualmente en desarrollo del MVP. Las funcionalidades se implementan progresiva
 
 ## Logs operativos
 
-La clave `OperationalLogs:Enabled` habilita los logs operativos al
-arrancar la API. En Render configura `OperationalLogs__Enabled=false`
-en **Environment** y vuelve a desplegar el servicio. Con ese valor se
-desactivan los archivos, la captura de respuestas y el bloque de
-depuración. El endpoint de telemetría responde `404` a envíos
-autenticados y los errores inesperados se siguen registrando en consola.
+La clave `OperationalLogs:Enabled` se lee al arrancar la API. Los logs
+operativos están habilitados en `Development` y deshabilitados en
+`Production`, el ambiente que usa el Dockerfile para Render.
+`OperationalLogs__Enabled` permite sobrescribir el valor por instalación.
+Con los logs deshabilitados, el endpoint de telemetría responde `404` a
+envíos autenticados y los errores inesperados se registran en consola.
+
+En Render configura `ConnectionStrings__DefaultConnection` y
+`Jwt__SigningKey` en **Environment**. En desarrollo, usa User Secrets
+para esos valores.
 
 En desarrollo, la API escribe archivos JSON Lines diarios en `logs/` en la
 raíz del repositorio. Git ignora esa carpeta. En una instalación, la ruta

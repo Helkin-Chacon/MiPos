@@ -1,0 +1,20 @@
+# Send only the API source tree and the SDK version to the builder.
+**
+!global.json
+!src/
+!src/**
+
+# Exclude generated output and local configuration inside src.
+**/[Bb]in/
+**/[Oo]bj/
+**/.vs/
+**/.DS_Store
+**/.env
+**/.env.*
+**/appsettings.Local.json
+**/appsettings.*.Local.json
+**/secrets.json
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.p12
