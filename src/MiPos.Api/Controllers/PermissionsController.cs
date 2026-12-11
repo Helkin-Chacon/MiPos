@@ -12,6 +12,7 @@ namespace MiPos.Api.Controllers;
 public class PermissionsController(IRoleService roles) : ControllerBase
 {
     [HttpGet]
+    [EndpointName("GetPermissions")]
     public async Task<ActionResult<ApiResponse<List<PermissionResponse>>>> GetPermissions(CancellationToken cancellationToken)
     {
         var result = await roles.GetPermissionsAsync(cancellationToken);

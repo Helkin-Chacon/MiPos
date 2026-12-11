@@ -14,6 +14,7 @@ namespace MiPos.Api.Controllers;
 public class CategoriesController(ICategoryService service, IRequestContext requestContext) : ControllerBase
 {
     [HttpGet]
+    [EndpointName("GetCategories")]
     public async Task<ActionResult<ApiResponse<List<CategoryResponse>>>> GetCategories(
         [FromQuery] bool? isActive, CancellationToken cancellationToken)
     {
@@ -22,6 +23,7 @@ public class CategoriesController(ICategoryService service, IRequestContext requ
     }
 
     [HttpGet("{categoryId:guid}")]
+    [EndpointName("GetCategory")]
     public async Task<ActionResult<ApiResponse<CategoryResponse>>> GetCategory(
         Guid categoryId, CancellationToken cancellationToken)
     {
@@ -30,6 +32,7 @@ public class CategoriesController(ICategoryService service, IRequestContext requ
     }
 
     [HttpPost]
+    [EndpointName("CreateCategory")]
     public async Task<ActionResult<ApiResponse<CategoryResponse>>> CreateCategory(
         CreateCategoryRequest request, CancellationToken cancellationToken)
     {
@@ -39,6 +42,7 @@ public class CategoriesController(ICategoryService service, IRequestContext requ
     }
 
     [HttpPut("{categoryId:guid}")]
+    [EndpointName("UpdateCategory")]
     public async Task<ActionResult<ApiResponse<CategoryResponse>>> UpdateCategory(
         Guid categoryId, UpdateCategoryRequest request, CancellationToken cancellationToken)
     {

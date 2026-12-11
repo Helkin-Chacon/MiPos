@@ -14,6 +14,7 @@ namespace MiPos.Api.Controllers;
 public class RolesController(IRoleService roles) : ControllerBase
 {
     [HttpGet]
+    [EndpointName("GetRoles")]
     public async Task<ActionResult<ApiResponse<List<RoleResponse>>>> GetRoles(CancellationToken cancellationToken)
     {
         var result = await roles.GetRolesAsync(cancellationToken);
@@ -22,6 +23,7 @@ public class RolesController(IRoleService roles) : ControllerBase
 
     [Authorize(Policy = PermissionCodes.UsersAndRolesManage)]
     [HttpPut("{roleId:guid}/permissions")]
+    [EndpointName("UpdateRolePermissions")]
     public async Task<ActionResult<ApiResponse<bool>>> UpdateRolePermissions(
         Guid roleId, UpdateRolePermissionsRequest request, CancellationToken cancellationToken)
     {
