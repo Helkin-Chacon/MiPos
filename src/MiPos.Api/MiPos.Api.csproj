@@ -4,6 +4,9 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <OpenApiGenerateDocumentsOnBuild>false</OpenApiGenerateDocumentsOnBuild>
+    <OpenApiDocumentsDirectory>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)bruno</OpenApiDocumentsDirectory>
+    <OpenApiGenerateDocumentsOptions>--file-name mipos-openapi</OpenApiGenerateDocumentsOptions>
     <UserSecretsId>MiPos.Api-85a1ab0c-677e-4b58-9e91-e444b04ecdf0</UserSecretsId>
   </PropertyGroup>
 
@@ -14,6 +17,7 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
+    <PackageReference Include="Microsoft.Extensions.ApiDescription.Server" Version="10.0.6" PrivateAssets="all" />
     <PackageReference Include="Microsoft.OpenApi" Version="2.7.5" />
     <PackageReference Include="Scalar.AspNetCore" Version="3.2.0" />
   </ItemGroup>
@@ -22,5 +26,17 @@
     <ProjectReference Include="../MiPos.Application/MiPos.Application.csproj" />
     <ProjectReference Include="../MiPos.Infrastructure/MiPos.Infrastructure.csproj" />
   </ItemGroup>
+
+  <Target Name="SyncBrunoCollection" AfterTargets="Build"
+          Condition="'$(MiPosSyncBruno)' == 'true' And '$(Configuration)' == 'Debug'
+                     And '$(DesignTimeBuild)' != 'true' And '$(_IsPublishing)' != 'true'
+                     And '$(DeployOnBuild)' != 'true'
+                     And '$(ContinuousIntegrationBuild)' != 'true' And '$(CI)' == ''
+                     And '$(TF_BUILD)' == ''">
+    <Exec Command="bash scripts/sync-bruno.sh --no-build"
+          WorkingDirectory="$(MSBuildProjectDirectory)/../.."
+          IgnoreStandardErrorWarningFormat="true"
+          ContinueOnError="WarnAndContinue" />
+  </Target>
 
 </Project>

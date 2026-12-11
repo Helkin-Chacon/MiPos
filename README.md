@@ -154,6 +154,46 @@ En el entorno de desarrollo están disponibles:
 - `/openapi/v1.json` — Especificación OpenAPI.
 - `/scalar/v1` — Documentación interactiva.
 
+### Sincronizar OpenAPI con Bruno
+
+Cada desarrollador genera y mantiene su propia colección OpenCollection en
+`bruno/`, en la raíz del repositorio. Git ignora toda la carpeta, incluidos
+los entornos, scripts personalizados y `bruno/.bruno-openapi-sync/state.yml`.
+Guarda las credenciales como secretos locales de Bruno.
+
+Instala .NET 10, Node.js 22 o posterior y el sincronizador una vez. Comprueba que
+`dotnet` y `bruno-openapi-sync` estén disponibles en el PATH de la terminal de Rider.
+
+```bash
+npm install --global @brpaz/bruno-openapi-sync@1.0.5
+dotnet restore MiPos.slnx
+```
+
+Para generar la colección por primera vez, ejecuta **Build MiPos.Api Debug + Sync Bruno**
+en Rider o `./scripts/sync-bruno.sh` desde la raíz del repositorio. Después, abre
+la carpeta `bruno/` en Bruno como una colección OpenCollection y configura el
+entorno local con la URL de tu API.
+
+La configuración compartida de Rider compila `MiPos.Api` en Debug, genera OpenAPI
+bajo `src/MiPos.Api/obj/bruno/` y sincroniza la colección local sin levantar la API.
+La salida muestra el resumen de la sincronización. Si falla, el build continúa con
+una advertencia. Las compilaciones ordinarias, Release, la publicación, CI y las
+pruebas no sincronizan la colección.
+
+También puedes ejecutar el flujo manualmente desde la raíz del repositorio:
+
+```bash
+./scripts/sync-bruno.sh --dry-run  # Previsualizar cambios en la colección local
+./scripts/sync-bruno.sh            # Compilar, generar OpenAPI y sincronizar
+./scripts/sync-bruno.sh --no-build # Sincronizar con la API ya compilada en Debug
+```
+
+Conserva el archivo local `state.yml` para que el sincronizador pueda vincular
+las solicitudes con sus `operationId` entre ejecuciones. El script sincroniza
+sin `--overwrite` y conserva los scripts, entornos, variables y demás
+personalizaciones que admite el sincronizador. Estos cambios locales no se
+comparten mediante Git.
+
 ### Ejecutar pruebas
 
 ```bash
