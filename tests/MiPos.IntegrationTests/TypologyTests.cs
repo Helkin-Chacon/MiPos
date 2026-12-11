@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MiPos.Application.Typologies.Interfaces;
@@ -15,8 +16,8 @@ using MiPos.Infrastructure.Persistence;
 
 namespace MiPos.IntegrationTests;
 
-public sealed class TypologyTests(WebApplicationFactory<Program> factory)
-    : IClassFixture<WebApplicationFactory<Program>>
+public sealed class TypologyTests(MiPosApiFactory factory)
+    : IClassFixture<MiPosApiFactory>
 {
     [Fact]
     public async Task OpenApiExposesReadOnlyTypologyRoutesWithGroupFilter()
@@ -25,15 +26,18 @@ public sealed class TypologyTests(WebApplicationFactory<Program> factory)
         var openApi = await client.GetFromJsonAsync<JsonElement>("/openapi/v1.json");
         var paths = openApi.GetProperty("paths");
         var list = paths.GetProperty("/api/v1/typologies");
-        var detail = paths.GetProperty("/api/v1/typologies/{id}");
+        var detail = paths.GetProperty("/api/v1/typologies/{typologyId}");
         Assert.Equal("get", Assert.Single(list.EnumerateObject()).Name);
         Assert.Equal("get", Assert.Single(detail.EnumerateObject()).Name);
-        var filter = Assert.Single(list.GetProperty("get").GetProperty("parameters").EnumerateArray());
+        var filters = list.GetProperty("get").GetProperty("parameters").EnumerateArray().ToArray();
+        Assert.Equal(new[] { "groupId", "parentId" }, filters.Select(filter => filter.GetProperty("name").GetString()));
+        var filter = filters[0];
         Assert.Equal("groupId", filter.GetProperty("name").GetString());
         Assert.Equal("query", filter.GetProperty("in").GetString());
         Assert.Contains("integer", filter.GetProperty("schema").GetRawText());
-        var id = Assert.Single(detail.GetProperty("get").GetProperty("parameters").EnumerateArray());
-        Assert.Equal("integer", id.GetProperty("schema").GetProperty("type").GetString());
+        var typologyId = Assert.Single(detail.GetProperty("get").GetProperty("parameters").EnumerateArray());
+        Assert.Equal("typologyId", typologyId.GetProperty("name").GetString());
+        Assert.Equal("integer", typologyId.GetProperty("schema").GetProperty("type").GetString());
         AssertResponseEnvelope(openApi, list, "200");
         AssertResponseEnvelope(openApi, detail, "200");
     }
@@ -56,12 +60,13 @@ public sealed class TypologyTests(WebApplicationFactory<Program> factory)
             services.RemoveAll<ITypologyService>();
             services.AddScoped<ITypologyService, TypologyProbeService>();
         }));
-        using var client = api.CreateClient();
+        using var client = MiPosApiFactory.CreateAuthenticatedClient(api);
 
-        var list = await client.GetFromJsonAsync<JsonElement>("/api/v1/typologies?groupId=6");
+        var list = await client.GetFromJsonAsync<JsonElement>("/api/v1/typologies?groupId=6&parentId=78");
         var detail = await client.GetFromJsonAsync<JsonElement>("/api/v1/typologies/21");
         var row = Assert.Single(list.GetProperty("data").EnumerateArray());
         Assert.Equal(6, row.GetProperty("groupId").GetInt32());
+        Assert.Equal(78, row.GetProperty("parentId").GetInt32());
         Assert.Equal(21, detail.GetProperty("data").GetProperty("id").GetInt32());
         Assert.Equal(JsonValueKind.Null, list.GetProperty("error").ValueKind);
         Assert.Equal(JsonValueKind.Null, detail.GetProperty("error").ValueKind);
@@ -92,10 +97,15 @@ public sealed class TypologyTests(WebApplicationFactory<Program> factory)
     {
         using var context = CreateContext();
         var model = context.GetService<IDesignTimeModel>().Model;
-        var table = Assert.Single(model.GetRelationalModel().Tables);
-        Assert.Equal("typologies", table.Name);
+        var table = Assert.Single(model.GetRelationalModel().Tables, table => table.Name == "typologies");
         Assert.Equal("id", Assert.Single(table.PrimaryKey!.Columns).Name);
-        var index = Assert.Single(table.Indexes);
+        Assert.Equal(2, table.Indexes.Count());
+        var index = Assert.Single(table.Indexes, index => index.IsUnique);
+        Assert.Equal("parent_id", Assert.Single(Assert.Single(table.Indexes, index => !index.IsUnique).Columns).Name);
+        var parent = Assert.Single(table.ForeignKeyConstraints);
+        Assert.Equal("fk_typologies_parent_id", parent.Name);
+        Assert.Equal(ReferentialAction.NoAction, parent.OnDeleteAction);
+        Assert.Same(table, parent.PrincipalTable);
         Assert.True(index.IsUnique);
         Assert.Equal(new[] { "group_id", "code" }, index.Columns.Select(column => column.Name));
         Assert.Equal(ValueGenerated.Never, model.FindEntityType(typeof(Typology))!
@@ -109,6 +119,7 @@ public sealed class TypologyTests(WebApplicationFactory<Program> factory)
                 ("id", "integer", false),
                 ("is_active", "boolean", false),
                 ("name", "varchar", false),
+                ("parent_id", "integer", true),
                 ("sort_order", "integer", false)
             },
             table.Columns.OrderBy(column => column.Name)
@@ -140,7 +151,10 @@ public sealed class TypologyTests(WebApplicationFactory<Program> factory)
         };
 
         Assert.Equal(Enumerable.Range(1, 10), documented.Select(item => (int)item.Group));
-        Assert.Equal(documented.Select(item => item.Group), Enum.GetValues<TypologyGroup>());
+        Assert.Equal(documented.Select(item => item.Group).Concat([TypologyGroup.Department, TypologyGroup.Municipality]),
+            Enum.GetValues<TypologyGroup>());
+        Assert.Equal(11, (int)TypologyGroup.Department);
+        Assert.Equal(12, (int)TypologyGroup.Municipality);
         Assert.Equal(Enumerable.Range(1, 38), rows.Select(row => (int)row[nameof(Typology.Id)]!).Order());
         var nextId = 1;
         foreach (var (group, values, codes) in documented)
@@ -166,14 +180,16 @@ public sealed class TypologyTests(WebApplicationFactory<Program> factory)
 
     private sealed class TypologyProbeService : ITypologyService
     {
-        public Task<List<TypologyResponse>> GetAllAsync(int? groupId, CancellationToken cancellationToken) =>
-            Task.FromResult(groupId == 6 ? new List<TypologyResponse> { CreateResponse(21) } : []);
+        public Task<List<TypologyResponse>> GetTypologiesAsync(int? groupId, int? parentId, CancellationToken cancellationToken) =>
+            Task.FromResult(groupId == 6 && parentId == 78
+                ? new List<TypologyResponse> { new() { Id = 21, GroupId = 6, ParentId = parentId } }
+                : []);
 
-        public Task<TypologyResponse> GetByIdAsync(int id, CancellationToken cancellationToken) =>
-            Task.FromResult(CreateResponse(id));
+        public Task<TypologyResponse> GetTypologyByIdAsync(int typologyId, CancellationToken cancellationToken) =>
+            Task.FromResult(CreateResponse(typologyId));
 
         private static TypologyResponse CreateResponse(int id) =>
-            new(id, 6, "DINE_IN", "En mesa", null, 1, true);
+            new() { Id = id, GroupId = 6, Code = "DINE_IN", Name = "En mesa", SortOrder = 1, IsActive = true };
     }
 
     private static MiPosDbContext CreateContext() =>

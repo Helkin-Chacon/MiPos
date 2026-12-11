@@ -1,0 +1,147 @@
+using System.Data;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using MiPos.Application.Common.Exceptions;
+using MiPos.Application.Common.Interfaces;
+using MiPos.Application.Identity.Interfaces;
+using MiPos.Application.Organization.Interfaces;
+using MiPos.Application.Organization.Requests;
+using MiPos.Application.Organization.Responses;
+using MiPos.Domain.Entities.Identity;
+using MiPos.Domain.Entities.Organization;
+using MiPos.Domain.Enums.Typologies;
+
+namespace MiPos.Application.Organization.Services;
+
+public class BusinessService(IMiPosDbContext dbContext,
+    IPasswordHasher<User> passwordHasher, IBranchService branchService, IRoleService roleService) : IBusinessService
+{
+    public async Task<BusinessResponse> GetBusinessByIdAsync(Guid businessId, CancellationToken cancellationToken)
+    {
+        var business = await dbContext.Businesses.AsNoTracking()
+            .SingleOrDefaultAsync(business => business.Id == businessId && business.DeletedAt == null, cancellationToken)
+            ?? throw new NotFoundException("Negocio no encontrado", "No existe un negocio con ese identificador.");
+
+        return ToResponse(business);
+    }
+
+    public async Task<CreateBusinessResponse> CreateBusinessAsync(CreateBusinessRequest request, CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        var now = DateTime.UtcNow;
+        var business = new Business
+        {
+            Id = Guid.NewGuid(),
+            Name = request.Name,
+            LogoPath = request.LogoPath,
+            Email = request.Email,
+            LegalName = request.LegalName,
+            TaxIdentification = request.TaxIdentification,
+            CountryCode = "CO",
+            CurrencyCode = "COP",
+            TimeZone = "America/Bogota",
+            IsActive = true,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+
+        dbContext.Businesses.Add(business);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        var typologies = dbContext.Typologies.AsNoTracking();
+        var location = await (
+            from department in typologies
+            from municipality in typologies
+            where department.GroupId == (int)TypologyGroup.Department && department.Code == "85"
+                && municipality.GroupId == (int)TypologyGroup.Municipality && municipality.Code == "85001"
+            select new { DepartmentId = department.Id, MunicipalityId = municipality.Id })
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new BusinessValidationException("Ubicación inicial no disponible",
+                "El catálogo debe incluir el departamento de Casanare y el municipio de Yopal.");
+
+        var branch = await branchService.CreateBranchAsync(business.Id, new CreateBranchRequest
+        {
+            Name = request.Branch.Name,
+            DepartmentId = location.DepartmentId,
+            MunicipalityId = location.MunicipalityId,
+            Address = request.Branch.Address,
+            Phone = request.Branch.Phone,
+            OperationModeId = request.Branch.OperationModeId,
+            UsesTables = request.Branch.UsesTables,
+            InventoryEnabled = request.Branch.InventoryEnabled,
+            TimeZone = business.TimeZone,
+            IsActive = true
+        }, cancellationToken);
+
+        var normalizedUsername = User.NormalizeUsername(request.Administrator.Username);
+        if (await dbContext.Users.AnyAsync(user => user.NormalizedUsername == normalizedUsername, cancellationToken))
+        {
+            throw new ConflictException("Usuario duplicado", "Ese nombre de usuario ya está en uso.");
+        }
+
+        var superAdminRole = await roleService.AddDefaultRolesAsync(business, cancellationToken);
+
+        var administrator = new User
+        {
+            Id = Guid.NewGuid(),
+            BusinessId = business.Id,
+            RoleId = superAdminRole.Id,
+            Username = request.Administrator.Username.Trim(),
+            NormalizedUsername = normalizedUsername,
+            FirstName = request.Administrator.FirstName.Trim(),
+            LastName = request.Administrator.LastName.Trim(),
+            Email = request.Administrator.Email.Trim(),
+            PasswordHash = string.Empty,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        administrator.PasswordHash = passwordHasher.HashPassword(administrator, request.Administrator.Password);
+        dbContext.Users.Add(administrator);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new CreateBusinessResponse
+        {
+            BusinessId = business.Id,
+            BranchId = branch.Id,
+            AdministratorId = administrator.Id
+        };
+    }
+
+    public async Task<BusinessResponse> UpdateBusinessAsync(Guid businessId, UpdateBusinessRequest request, CancellationToken cancellationToken)
+    {
+        var business = await dbContext.Businesses
+            .SingleOrDefaultAsync(business => business.Id == businessId && business.DeletedAt == null, cancellationToken)
+            ?? throw new NotFoundException("Negocio no encontrado", "No existe un negocio con ese identificador.");
+
+        business.Name = request.Name;
+        business.LegalName = request.LegalName;
+        business.TaxIdentification = request.TaxIdentification;
+        business.LogoPath = request.LogoPath;
+        business.Email = request.Email;
+        business.IsActive = request.IsActive;
+        business.UpdatedAt = DateTime.UtcNow;
+        business.Version++;
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return ToResponse(business);
+    }
+
+    private static BusinessResponse ToResponse(Business business)
+    {
+        return new BusinessResponse
+        {
+            Id = business.Id,
+            Name = business.Name,
+            LogoPath = business.LogoPath,
+            Email = business.Email,
+            LegalName = business.LegalName,
+            TaxIdentification = business.TaxIdentification,
+            CountryCode = business.CountryCode,
+            CurrencyCode = business.CurrencyCode,
+            TimeZone = business.TimeZone,
+            IsActive = business.IsActive,
+            CreatedAt = business.CreatedAt,
+            UpdatedAt = business.UpdatedAt,
+            Version = business.Version
+        };
+    }
+}

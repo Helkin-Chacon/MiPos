@@ -27,6 +27,8 @@ changes require them.
 
 Use plural resource names and kebab-case.
 
+Expose only operations that support a documented workflow.
+
 Examples:
 
     /api/v1/businesses
@@ -46,17 +48,40 @@ that cannot be represented naturally as CRUD.
 
 Examples:
 
-    POST /api/v1/orders/{id}/cancel
-    POST /api/v1/orders/{id}/charge
+    POST /api/v1/orders/{orderId}/cancel
+    POST /api/v1/orders/{orderId}/charge
     POST /api/v1/cash-register-sessions/open
-    POST /api/v1/cash-register-sessions/{id}/close
-    POST /api/v1/fiscal-documents/{id}/retry
+    POST /api/v1/cash-register-sessions/{cashRegisterSessionId}/close
+    POST /api/v1/fiscal-documents/{fiscalDocumentId}/retry
 
 Avoid generic endpoints such as:
 
     /api/v1/products/create
     /api/v1/products/get-all
     /api/v1/products/update
+
+### Controller Actions and Service Methods
+
+Name controller actions after the operation and the resource. Include the
+criterion when a required identifier scopes the result. For example,
+`GetBranchesByBusinessId` lists branches for one business, `GetBranchById`
+retrieves a single branch, and `CreateBranch` creates a branch. Use
+`GetTypologies` for a collection with an optional `groupId` filter.
+
+Use the same descriptive name in the application service interface and
+implementation, with the `Async` suffix for asynchronous methods. For
+example, `GetBranchesByBusinessId` calls `GetBranchesByBusinessIdAsync`.
+
+Name identifier parameters for the resource they identify, such as
+`businessId`, `branchId`, and `typologyId`. In nested routes, use the
+parent resource's identifier when the route is scoped to that parent.
+For example, `/api/v1/businesses/{businessId}/branches` uses `businessId`,
+and `/api/v1/branches/{branchId}` uses `branchId`.
+
+Keep the identifier name consistent across the route template, controller
+action, and service method. For `CreatedAtAction`, reference the detail action
+with `nameof` and match its route parameter name in the route values so
+the `Location` header resolves to the new resource.
 
 ## 4. HTTP Methods
 
@@ -101,7 +126,7 @@ Use `List<T>` as the default collection type for query results.
 
 Example:
 
-    GET /api/v1/products/{id}
+    GET /api/v1/products/{productId}
 
     {
       "data": {
@@ -214,7 +239,7 @@ Use query parameters for filtering.
 Examples:
 
     GET /api/v1/products?search=burger
-    GET /api/v1/products?categoryId={id}&isActive=true
+    GET /api/v1/products?categoryId={categoryId}&isActive=true
     GET /api/v1/orders?status=OPEN
     GET /api/v1/sales?fromDate=2026-11-01&toDate=2026-11-30
 
@@ -261,7 +286,6 @@ internet access.
 
 Authorization must be enforced by the backend.
 
-- Use permission-based authorization.
 - Validate business ownership.
 - Validate branch access where applicable.
 - Do not trust client-supplied user or business identifiers
@@ -269,9 +293,105 @@ Authorization must be enforced by the backend.
 - Do not expose passwords, password hashes, tokens,
   or authentication secrets.
 
-The specific authentication mechanism, session lifetime,
-token strategy, and credential storage implementation
-will be defined before implementing the Identity module.
+POST `/api/v1/auth/login` accepts `username` and `password` over HTTPS.
+The server looks up the globally unique username and uses the business
+associated with that account.
+Success returns `data.accessToken` in the standard envelope. Invalid
+credentials return a generic 401.
+
+Send the JWT in `Authorization: Bearer <accessToken>` on protected requests.
+The default lifetime is 12 hours. The token carries the role and permissions
+at issuance, and those claims apply until it expires. Business routes
+check ownership using the authenticated business claim. Access to protected
+endpoints requires a valid JWT. User administration also requires the
+`USERS_AND_ROLES_MANAGE` permission claim.
+
+Authenticated users can read their current profile with `GET /api/v1/profile`.
+The profile includes `roleName` and `permissions`, an array of permission
+codes ordered by code for the user's current role in their business.
+Send `username`, `firstName`, `lastName`, and `email` to `PUT /api/v1/profile`.
+Use `PUT /api/v1/profile/password` for `currentPassword` and `newPassword`.
+Both routes identify the user from the JWT.
+Successful updates return `data: true`. A duplicate username returns 409
+and an incorrect current password returns 422. Existing JWTs remain valid until
+their original expiration after a password change.
+
+### Business contact and branch location
+
+Business and branch contracts identify each record by its UUID.
+
+Initial registration sends the business details, `branch`, and
+`administrator` together to `POST /api/v1/businesses`. The endpoint creates
+all three in one transaction and returns 201 with `businessId`, `branchId`,
+and `administratorId` in `data`. The server sets the business country to
+`CO`, currency to `COP`, and both time zones to `America/Bogota`. The
+business and its first branch start active.
+
+Send the complete set of editable fields for each PUT. Both operations
+require a JWT from the owning business.
+
+| Endpoint | Editable fields |
+| --- | --- |
+| `PUT /api/v1/businesses/{businessId}` | `name`, `legalName`, `taxIdentification`, `countryCode`, `currencyCode`, `timeZone`, `logoPath`, `email`, `isActive` |
+| `PUT /api/v1/branches/{branchId}` | `name`, `address`, `phone`, `operationModeId`, `usesTables`, `inventoryEnabled`, `departmentId`, `municipalityId`, `timeZone`, `isActive` |
+
+Null clears nullable fields. A null branch time zone inherits the business
+time zone, and a null operation mode uses the existing default, `CASH_REGISTER_ONLY`.
+`logoPath` stores a reference of up to 500 characters and `email` accepts
+up to 254 characters. A municipality requires its active parent department.
+Invalid geography returns 422.
+
+The typology catalog supports `groupId` and `parentId` together. Use group
+11 for departments and Bogotá D. C., or group 12 with the department's
+typology ID as `parentId` for its municipalities. The official DIVIPOLA
+codes are returned as strings and retain their leading zeros.
+
+### Business user administration
+
+These endpoints require a valid JWT with the `USERS_AND_ROLES_MANAGE`
+permission claim. The authenticated business scopes all operations.
+
+| Method and path | Request | Success |
+| --- | --- | --- |
+| `GET /api/v1/users` | | 200 with active and inactive employees, including administrators |
+| `POST /api/v1/users` | `username`, `password`, `firstName`, `lastName`, `email`, `roleId` | 201 with the created user |
+| `GET /api/v1/users/{userId}` | | 200 with the selected user |
+| `PUT /api/v1/users/{userId}` | `username`, `firstName`, `lastName`, `email`, `roleId` | 200 with `data: true` |
+| `PATCH /api/v1/users/{userId}/status` | `isActive` | 200 with `data: true` |
+
+All request fields shown are required. GET and POST return `id`, `username`,
+`firstName`, `lastName`, `email`, `roleId`, `roleCode`, `roleName`, and `isActive`.
+Only the active `SUPERADMIN` can create or promote an `ADMINISTRATOR`.
+Only the active `SUPERADMIN` can view other administrators in the user list
+or by ID, edit them, or change their status. A hidden user returns 404 on
+reads and a forbidden edit or status change returns 403.
+The user management endpoints protect the owner from editing and status
+changes. The owner can edit personal details through the profile endpoints.
+A forbidden assignment or owner mutation returns 403.
+An inaccessible user returns 404. An invalid role or self-deactivation returns
+422. A duplicate username or an operation that would remove the last active
+administrator returns 409.
+
+### Roles and permissions
+
+Each endpoint requires a valid JWT. Role operations are scoped to the
+authenticated business. Editing role permissions also requires
+`USERS_AND_ROLES_MANAGE`.
+
+| Method and path | Request | Success |
+| --- | --- | --- |
+| `GET /api/v1/permissions` | | 200 with the global catalog |
+| `GET /api/v1/roles` | | 200 with the business roles and assigned permissions |
+| `PUT /api/v1/roles/{roleId}/permissions` | `permissionIds` | 200 with `data: true` |
+
+Each permission includes `id`, `code`, `name`, and `description`. Each role
+includes `id`, `code`, `name`, `isActive`, `usersCount`, and `permissions`.
+The count includes active and inactive users in the business and excludes
+logically deleted users.
+The PUT request replaces the full set of assignments. An empty list clears
+the assignments. An inaccessible role returns 404. Unknown or duplicate
+permissions and changes to `ADMINISTRATOR` or `SUPERADMIN` return 422. Concurrent
+edits can return 409.
 
 ## 13. Concurrency and Transactional Operations
 

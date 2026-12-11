@@ -81,7 +81,7 @@ dotnet restore MiPos.slnx
 
 ### Configurar la base de datos
 
-Crear una base de datos PostgreSQL y configurar la cadena de conexión mediante User Secrets, si tiene windows variable de entor
+Crea una base de datos PostgreSQL y configura la cadena de conexión mediante User Secrets en desarrollo.
 
 
 ```bash
@@ -89,6 +89,52 @@ dotnet user-secrets set "ConnectionStrings:DefaultConnection" "<connection-strin
 ```
 
 Las credenciales y configuraciones sensibles no deben almacenarse en el repositorio.
+
+### Configurar autenticación
+
+Configura `Jwt:SigningKey` con 32 bytes aleatorios codificados en Base64, mediante
+User Secrets en desarrollo o `Jwt__SigningKey` en la instalación. Usa una
+clave distinta por instalación. Ajusta `Jwt:AccessTokenHours` si necesitas
+cambiar la vigencia predeterminada de 12 horas. `Jwt:Issuer` y `Jwt:Audience`
+configuran el emisor y la audiencia.
+
+Antes de aplicar `UpdateUserProfileAndGlobalUsername` a una base existente,
+revisa si hay usernames normalizados repetidos o correos pendientes:
+
+```sql
+SELECT normalized_username, count(*)
+FROM users
+GROUP BY normalized_username
+HAVING count(*) > 1;
+
+SELECT id, business_id, username
+FROM users
+WHERE email IS NULL OR email !~ '^[^@[:space:]]+@[^@[:space:]]+$';
+```
+
+Si alguna consulta devuelve filas, resuelve los conflictos y completa los
+correos reales antes de migrar. La migración se detiene si quedan casos
+pendientes. Conserva el nombre existente completo en `first_name` y deja
+`last_name` vacío a nivel de base de datos para esos perfiles históricos.
+
+Aplica las migraciones sobre la base que hayas configurado para la instalación:
+
+```bash
+dotnet ef database update --project src/MiPos.Infrastructure --startup-project src/MiPos.Api
+```
+
+El login requiere un negocio, un rol y un usuario activos.
+`POST /api/v1/businesses` recibe los datos del negocio y los objetos
+`branch` y `administrator`. El servidor registra los tres en una transacción
+y devuelve `businessId`, `branchId` y `administratorId`. El username es único
+en toda la base de datos. El usuario inicial recibe el rol `SUPERADMIN`
+y su contraseña se guarda como hash.
+
+Con la API disponible por HTTPS, envía `POST /api/v1/auth/login` con
+`Content-Type: application/json` y el cuerpo
+`{"username":"<usuario>","password":"<contraseña>"}`. Usa el token de
+`data.accessToken` como `Authorization: Bearer <token>` para consultar, por
+ejemplo, `GET /api/v1/typologies`.
 
 ### Compilar
 
@@ -99,7 +145,7 @@ dotnet build MiPos.slnx
 ### Ejecutar la API
 
 ```bash
-dotnet run --project src/MiPos.Api
+dotnet run --project src/MiPos.Api --launch-profile https
 ```
 
 En el entorno de desarrollo están disponibles:
@@ -113,6 +159,11 @@ En el entorno de desarrollo están disponibles:
 ```bash
 dotnet test MiPos.slnx
 ```
+
+Para ejecutar las pruebas con PostgreSQL, define
+`MIPOS_IDENTITY_TEST_CONNECTION`, `MIPOS_ROLES_TEST_CONNECTION`,
+`MIPOS_ORGANIZATION_TEST_CONNECTION` y `MIPOS_USERS_TEST_CONNECTION` con bases temporales vacías y distintas,
+con nombres que comiencen por `mipos_test_`.
 
 ## Documentación
 
@@ -137,3 +188,61 @@ Actualmente en desarrollo del MVP. Las funcionalidades se implementan progresiva
 ---
 
 **MiPos — Proyecto privado.**
+
+## Logs operativos
+
+La clave `OperationalLogs:Enabled` se lee al arrancar la API. Los logs
+operativos están habilitados en `Development` y deshabilitados en
+`Production`, el ambiente que usa el Dockerfile para Render.
+`OperationalLogs__Enabled` permite sobrescribir el valor por instalación.
+Con los logs deshabilitados, el endpoint de telemetría responde `404` a
+envíos autenticados y los errores inesperados se registran en consola.
+
+En Render configura `ConnectionStrings__DefaultConnection` y
+`Jwt__SigningKey` en **Environment**. En desarrollo, usa User Secrets
+para esos valores.
+
+En desarrollo, la API escribe archivos JSON Lines diarios en `logs/` en la
+raíz del repositorio. Git ignora esa carpeta. En una instalación, la ruta
+predeterminada es `%ProgramData%\MiPos\Logs` en
+Windows y en la carpeta de datos locales del proceso en otros sistemas. La
+configuración `OperationalLogs:Directory` permite cambiar la ubicación.
+La cuenta que ejecuta la API necesita permisos de escritura y eliminación en
+esa carpeta. Limita la lectura a personal de soporte autorizado.
+
+Los registros de cada usuario están en `users/<userId>/<fecha>.jsonl`.
+Los registros sin usuario autenticado están en `system/<fecha>.jsonl`.
+La API rota los archivos a los 20 MiB y aplica una retención de 14 días con
+un presupuesto total de 1 GiB durante la limpieza periódica.
+
+El endpoint autenticado `POST /api/v1/telemetry/events` recibe `AppEvent` y
+`AppError`. Envía `category` y `deviceDateTime` en UTC, junto con
+`appEvent` para un evento o `message` o `exception` para un error.
+`stackTrace` y `relatedTraceId` son opcionales. Envía mensajes y trazas ya
+depurados de credenciales y datos personales. El estado `204` confirma
+la recepción en la cola local. El registro en disco es asíncrono.
+
+Usa `AppError` para fallos que detecta Flutter, como un timeout antes de
+recibir respuesta. Los estados HTTP devueltos por la API ya se registran
+como `ApiRequest`. Ejemplo de un error detectado en Flutter:
+
+```json
+{
+  "category": "AppError",
+  "appEvent": "checkout.payment_confirmation",
+  "exception": "TimeoutException",
+  "message": "Se agotó el tiempo de espera.",
+  "deviceDateTime": "2026-12-12T15:11:12.123Z"
+}
+```
+
+Flutter puede enviar `X-Device-DateTime` en cada petición con la hora del
+dispositivo en ISO 8601, por ejemplo `2026-12-12T15:11:12.123Z`. La API
+guarda el valor en UTC como `deviceDateTime` del `ApiRequest`. Si el
+encabezado falta o es inválido, el campo queda en `null`.
+
+La API devuelve el identificador de la solicitud en `X-Trace-Id`.
+Soporte puede buscar ese valor en los archivos para relacionar solicitudes
+y excepciones. El campo `response` guarda una copia del JSON de hasta 64 KiB, con
+campos sensibles ocultos. El cuerpo de autenticación, las respuestas sin
+JSON y las que exceden ese tamaño quedan como `null`.

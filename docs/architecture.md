@@ -281,6 +281,29 @@ controlled by application rules.
 Typologies must not replace independent business entities
 such as products, categories, payment methods, roles, or permissions.
 
+### Roles and permissions
+
+Seed the global permission catalog with fixed GUIDs and EF Core `HasData`.
+Initial registration saves the business, its first branch, and its initial
+superadministrator with default roles and assignments in one EF Core transaction.
+The `AddRolesAndPermissions` migration provisions existing businesses.
+Its PostgreSQL trigger grants newly inserted catalog entries to existing
+administrator and superadministrator roles. Deploy catalog migrations with the API stopped so
+business creation reads the complete updated catalog.
+
+Role assignments reference `(role_id, business_id)` to enforce tenant
+isolation. Permission updates set `updated_at` and increment `version`
+before replacing assignments in the same transaction. EF Core checks the
+role version to detect concurrent edits.
+
+### Local authentication
+
+Login looks up the globally unique normalized username and checks the
+password hash in `users` with `PasswordHasher<User>`. ASP.NET Core validates
+the signed JWT on subsequent requests. The token carries the user, business,
+role, and permission codes. The business is taken from the user account. `IRequestContext` exposes these claims to the
+application without a database query on each request.
+
 ## 11. Transactional Consistency
 
 Critical operations include:

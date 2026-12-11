@@ -1,10 +1,16 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.EntityFrameworkCore;
+using MiPos.Api.Logging;
 using MiPos.Api.Responses;
 using MiPos.Application.Common.Exceptions;
+using Npgsql;
 
 namespace MiPos.Api.Errors;
 
-public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
+internal class GlobalExceptionHandler(
+    ILogger<GlobalExceptionHandler> logger,
+    OperationalLogWriter writer) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
@@ -15,10 +21,17 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
 
         var (status, title, message) = exception switch
         {
+            ForbiddenException error =>
+                (StatusCodes.Status403Forbidden, "Acceso denegado", error.Message),
             NotFoundException error =>
                 (StatusCodes.Status404NotFound, error.Title, error.Message),
             ConflictException error =>
                 (StatusCodes.Status409Conflict, error.Title, error.Message),
+            DbUpdateConcurrencyException or
+            PostgresException { SqlState: PostgresErrorCodes.SerializationFailure } or
+            DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.SerializationFailure } } =>
+                (StatusCodes.Status409Conflict, "Versión desactualizada",
+                    "El registro cambió. Consulta la versión actual antes de volver a actualizarlo."),
             BusinessValidationException error =>
                 (StatusCodes.Status422UnprocessableEntity, error.Title, error.Message),
             _ => (StatusCodes.Status500InternalServerError, "Error interno del servidor",
@@ -26,15 +39,31 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
         };
 
         var apiError = ApiError.FromRequest(httpContext, title, message);
-        if (status == StatusCodes.Status500InternalServerError)
+        if (status == StatusCodes.Status500InternalServerError && !writer.Enabled)
         {
-            // Exception messages can contain credentials or database details.
             logger.LogError("Unexpected exception {ExceptionType}. TraceId: {TraceId}",
                 exception.GetType().FullName, apiError.TraceId);
         }
+        else if (status == StatusCodes.Status500InternalServerError)
+        {
+            var frames = new StackTrace(exception, fNeedFileInfo: false).GetFrames()
+                .Take(20)
+                .Select(frame => frame.GetMethod())
+                .OfType<System.Reflection.MethodBase>()
+                .Select(method => $"{method.DeclaringType?.FullName}.{method.Name}");
+            var entry = new OperationalEventLog
+            {
+                Category = "ApiException",
+                Exception = exception.GetType().FullName,
+                Message = message,
+                StackTrace = string.Join(Environment.NewLine, frames)
+            };
+            entry.SetRequestContext(httpContext);
+            writer.TryWrite(entry);
+        }
 
         httpContext.Response.StatusCode = status;
-        await httpContext.Response.WriteAsJsonAsync(new ApiResponse<object>(null, apiError), cancellationToken);
+        await httpContext.Response.WriteAsJsonAsync(new ApiResponse<object> { Error = apiError }, cancellationToken);
 
         return true;
     }
