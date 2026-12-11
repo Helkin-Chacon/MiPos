@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 using Microsoft.EntityFrameworkCore.Storage;
 using MiPos.Application.Common.Exceptions;
 using MiPos.Application.Common.Interfaces;
+using MiPos.Domain.Entities.Catalog;
 using MiPos.Domain.Entities.Identity;
 using MiPos.Domain.Entities.Organization;
 using MiPos.Domain.Entities.Typologies;
@@ -18,6 +19,7 @@ public class MiPosDbContext(DbContextOptions<MiPosDbContext> options)
     public DbSet<Typology> Typologies => Set<Typology>();
     public DbSet<Business> Businesses => Set<Business>();
     public DbSet<Branch> Branches => Set<Branch>();
+    public DbSet<Category> Categories => Set<Category>();
     public DbSet<User> Users => Set<User>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<Permission> Permissions => Set<Permission>();
@@ -50,6 +52,8 @@ public class MiPosDbContext(DbContextOptions<MiPosDbContext> options)
             {
                 case UserConfiguration.UsernameIndexName:
                     throw new ConflictException("Usuario duplicado", "Ese nombre de usuario ya está en uso.");
+                case CategoryConfiguration.BusinessCodeIndexName:
+                    throw new ConflictException("Categoría duplicada", "Ese código de categoría ya está en uso.");
                 default:
                     throw;
             }

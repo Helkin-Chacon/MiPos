@@ -8,6 +8,8 @@ using MiPos.Api.Errors;
 using MiPos.Api.Identity;
 using MiPos.Api.Logging;
 using MiPos.Api.Responses;
+using MiPos.Application.Catalog.Interfaces;
+using MiPos.Application.Catalog.Services;
 using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Identity.Interfaces;
 using MiPos.Application.Identity.Services;
@@ -88,6 +90,7 @@ builder.Services.AddScoped<IRoleService, RoleService>();
 builder.Services.AddScoped<ITypologyService, TypologyService>();
 builder.Services.AddScoped<IBusinessService, BusinessService>();
 builder.Services.AddScoped<IBranchService, BranchService>();
+builder.Services.AddScoped<ICategoryService, CategoryService>();
 builder.Services.AddDbContext<IMiPosDbContext, MiPosDbContext>(options =>
 {
     var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
