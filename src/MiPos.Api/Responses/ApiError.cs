@@ -8,13 +8,15 @@ public class ApiError
     public string Message { get; set; } = string.Empty;
     public string TraceId { get; set; } = string.Empty;
 
+    internal static string GetTraceId(HttpContext context) => Activity.Current?.Id ?? context.TraceIdentifier;
+
     internal static ApiError FromRequest(HttpContext context, string title, string message)
     {
         return new ApiError
         {
             Title = title,
             Message = message,
-            TraceId = Activity.Current?.Id ?? context.TraceIdentifier
+            TraceId = GetTraceId(context)
         };
     }
 }

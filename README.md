@@ -127,7 +127,7 @@ El login requiere un negocio, un rol y un usuario activos.
 `POST /api/v1/businesses` recibe los datos del negocio y los objetos
 `branch` y `administrator`. El servidor registra los tres en una transacción
 y devuelve `businessId`, `branchId` y `administratorId`. El username es único
-en toda la base de datos. El usuario inicial recibe el rol `ADMINISTRATOR`
+en toda la base de datos. El usuario inicial recibe el rol `SUPERADMIN`
 y su contraseña se guarda como hash.
 
 Con la API disponible por HTTPS, envía `POST /api/v1/auth/login` con
@@ -153,6 +153,46 @@ En el entorno de desarrollo están disponibles:
 - `/health` — Estado de la API.
 - `/openapi/v1.json` — Especificación OpenAPI.
 - `/scalar/v1` — Documentación interactiva.
+
+### Sincronizar OpenAPI con Bruno
+
+Cada desarrollador genera y mantiene su propia colección OpenCollection en
+`bruno/`, en la raíz del repositorio. Git ignora toda la carpeta, incluidos
+los entornos, scripts personalizados y `bruno/.bruno-openapi-sync/state.yml`.
+Guarda las credenciales como secretos locales de Bruno.
+
+Instala .NET 10, Node.js 22 o posterior y el sincronizador una vez. Comprueba que
+`dotnet` y `bruno-openapi-sync` estén disponibles en el PATH de la terminal de Rider.
+
+```bash
+npm install --global @brpaz/bruno-openapi-sync@1.0.5
+dotnet restore MiPos.slnx
+```
+
+Para generar la colección por primera vez, ejecuta **Build MiPos.Api Debug + Sync Bruno**
+en Rider o `./scripts/sync-bruno.sh` desde la raíz del repositorio. Después, abre
+la carpeta `bruno/` en Bruno como una colección OpenCollection y configura el
+entorno local con la URL de tu API.
+
+La configuración compartida de Rider compila `MiPos.Api` en Debug, genera OpenAPI
+bajo `src/MiPos.Api/obj/bruno/` y sincroniza la colección local sin levantar la API.
+La salida muestra el resumen de la sincronización. Si falla, el build continúa con
+una advertencia. Las compilaciones ordinarias, Release, la publicación, CI y las
+pruebas no sincronizan la colección.
+
+También puedes ejecutar el flujo manualmente desde la raíz del repositorio:
+
+```bash
+./scripts/sync-bruno.sh --dry-run  # Previsualizar cambios en la colección local
+./scripts/sync-bruno.sh            # Compilar, generar OpenAPI y sincronizar
+./scripts/sync-bruno.sh --no-build # Sincronizar con la API ya compilada en Debug
+```
+
+Conserva el archivo local `state.yml` para que el sincronizador pueda vincular
+las solicitudes con sus `operationId` entre ejecuciones. El script sincroniza
+sin `--overwrite` y conserva los scripts, entornos, variables y demás
+personalizaciones que admite el sincronizador. Estos cambios locales no se
+comparten mediante Git.
 
 ### Ejecutar pruebas
 
@@ -188,3 +228,61 @@ Actualmente en desarrollo del MVP. Las funcionalidades se implementan progresiva
 ---
 
 **MiPos — Proyecto privado.**
+
+## Logs operativos
+
+La clave `OperationalLogs:Enabled` se lee al arrancar la API. Los logs
+operativos están habilitados en `Development` y deshabilitados en
+`Production`, el ambiente que usa el Dockerfile para Render.
+`OperationalLogs__Enabled` permite sobrescribir el valor por instalación.
+Con los logs deshabilitados, el endpoint de telemetría responde `404` a
+envíos autenticados y los errores inesperados se registran en consola.
+
+En Render configura `ConnectionStrings__DefaultConnection` y
+`Jwt__SigningKey` en **Environment**. En desarrollo, usa User Secrets
+para esos valores.
+
+En desarrollo, la API escribe archivos JSON Lines diarios en `logs/` en la
+raíz del repositorio. Git ignora esa carpeta. En una instalación, la ruta
+predeterminada es `%ProgramData%\MiPos\Logs` en
+Windows y en la carpeta de datos locales del proceso en otros sistemas. La
+configuración `OperationalLogs:Directory` permite cambiar la ubicación.
+La cuenta que ejecuta la API necesita permisos de escritura y eliminación en
+esa carpeta. Limita la lectura a personal de soporte autorizado.
+
+Los registros de cada usuario están en `users/<userId>/<fecha>.jsonl`.
+Los registros sin usuario autenticado están en `system/<fecha>.jsonl`.
+La API rota los archivos a los 20 MiB y aplica una retención de 14 días con
+un presupuesto total de 1 GiB durante la limpieza periódica.
+
+El endpoint autenticado `POST /api/v1/telemetry/events` recibe `AppEvent` y
+`AppError`. Envía `category` y `deviceDateTime` en UTC, junto con
+`appEvent` para un evento o `message` o `exception` para un error.
+`stackTrace` y `relatedTraceId` son opcionales. Envía mensajes y trazas ya
+depurados de credenciales y datos personales. El estado `204` confirma
+la recepción en la cola local. El registro en disco es asíncrono.
+
+Usa `AppError` para fallos que detecta Flutter, como un timeout antes de
+recibir respuesta. Los estados HTTP devueltos por la API ya se registran
+como `ApiRequest`. Ejemplo de un error detectado en Flutter:
+
+```json
+{
+  "category": "AppError",
+  "appEvent": "checkout.payment_confirmation",
+  "exception": "TimeoutException",
+  "message": "Se agotó el tiempo de espera.",
+  "deviceDateTime": "2026-12-12T15:11:12.123Z"
+}
+```
+
+Flutter puede enviar `X-Device-DateTime` en cada petición con la hora del
+dispositivo en ISO 8601, por ejemplo `2026-12-12T15:11:12.123Z`. La API
+guarda el valor en UTC como `deviceDateTime` del `ApiRequest`. Si el
+encabezado falta o es inválido, el campo queda en `null`.
+
+La API devuelve el identificador de la solicitud en `X-Trace-Id`.
+Soporte puede buscar ese valor en los archivos para relacionar solicitudes
+y excepciones. El campo `response` guarda una copia del JSON de hasta 64 KiB, con
+campos sensibles ocultos. El cuerpo de autenticación, las respuestas sin
+JSON y las que exceden ese tamaño quedan como `null`.

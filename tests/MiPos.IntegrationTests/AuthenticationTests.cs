@@ -3,13 +3,11 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.JsonWebTokens;
 using MiPos.Api.Responses;
 using MiPos.Application.Organization.Requests;
-using MiPos.Application.Organization.Services;
 using MiPos.Domain.Constants.Identity;
 using MiPos.Domain.Entities.Identity;
 using MiPos.Infrastructure.Persistence;
@@ -117,7 +115,7 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
         var token = new JsonWebToken(accessToken);
         Assert.Equal(first.Id.ToString(), token.Subject);
         Assert.Equal(first.BusinessId.ToString(), token.GetClaim("bid").Value);
-        Assert.Equal(RoleCodes.Administrator, token.GetClaim("role").Value);
+        Assert.Equal(RoleCodes.SuperAdmin, token.GetClaim("role").Value);
         Assert.Contains(token.Claims, claim => claim.Type == "permission" && claim.Value == PermissionCodes.SettingsAccess);
         Assert.Equal(TimeSpan.FromHours(12), token.ValidTo - token.ValidFrom);
 
@@ -166,8 +164,8 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
             envelope.Data.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
         Assert.Equal(first.Id, envelope.Data.GetProperty("id").GetGuid());
         Assert.Equal(first.BusinessId, envelope.Data.GetProperty("businessId").GetGuid());
-        Assert.Equal(RoleCodes.Administrator, envelope.Data.GetProperty("roleCode").GetString());
-        Assert.Equal("Administrador", envelope.Data.GetProperty("roleName").GetString());
+        Assert.Equal(RoleCodes.SuperAdmin, envelope.Data.GetProperty("roleCode").GetString());
+        Assert.Equal("Superadministrador", envelope.Data.GetProperty("roleName").GetString());
 
         using var duplicate = await client.PutAsJsonAsync(ProfilePath, new
         {
@@ -205,7 +203,7 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
         var updatedProfile = (await updated.Content.ReadFromJsonAsync<ApiResponse<JsonElement>>())!.Data;
         Assert.Equal(first.Id, updatedProfile.GetProperty("id").GetGuid());
         Assert.Equal(first.BusinessId, updatedProfile.GetProperty("businessId").GetGuid());
-        Assert.Equal(RoleCodes.Administrator, updatedProfile.GetProperty("roleCode").GetString());
+        Assert.Equal(RoleCodes.SuperAdmin, updatedProfile.GetProperty("roleCode").GetString());
         Assert.Equal("María", updatedProfile.GetProperty("firstName").GetString());
         Assert.Equal("Suárez", updatedProfile.GetProperty("lastName").GetString());
         Assert.Equal("maria@example.com", updatedProfile.GetProperty("email").GetString());
@@ -227,7 +225,7 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
 
     private static async Task<User> AddAdministratorAsync(MiPosDbContext dbContext, string code, string password)
     {
-        var business = await new BusinessService(dbContext, new PasswordHasher<User>(), new BranchService(dbContext)).CreateBusinessAsync(new CreateBusinessRequest
+        var business = await MiPosApiFactory.CreateBusinessService(dbContext).CreateBusinessAsync(new CreateBusinessRequest
         {
             Name = code,
             Branch = new InitialBranchRequest { Name = "Principal" },

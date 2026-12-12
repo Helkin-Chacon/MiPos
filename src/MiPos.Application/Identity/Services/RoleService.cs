@@ -7,11 +7,24 @@ using MiPos.Application.Identity.Requests;
 using MiPos.Application.Identity.Responses;
 using MiPos.Domain.Constants.Identity;
 using MiPos.Domain.Entities.Identity;
+using MiPos.Domain.Entities.Organization;
 
 namespace MiPos.Application.Identity.Services;
 
 public class RoleService(IMiPosDbContext dbContext, IRequestContext requestContext) : IRoleService
 {
+    public async Task<Role> AddDefaultRolesAsync(Business business, CancellationToken cancellationToken)
+    {
+        var permissions = await dbContext.Permissions.AsNoTracking().ToListAsync(cancellationToken);
+        var sell = permissions.Single(permission => permission.Code == PermissionCodes.PosSell);
+        var openClose = permissions.Single(permission => permission.Code == PermissionCodes.CashRegisterOpenClose);
+
+        var superAdmin = AddRole(business, RoleCodes.SuperAdmin, "Superadministrador", permissions);
+        AddRole(business, RoleCodes.Administrator, "Administrador", permissions);
+        AddRole(business, RoleCodes.Cashier, "Cajero", [sell, openClose]);
+        return superAdmin;
+    }
+
     public Task<List<PermissionResponse>> GetPermissionsAsync(CancellationToken cancellationToken) =>
         QueryPermissions().OrderBy(permission => permission.Code).ToListAsync(cancellationToken);
 
@@ -41,9 +54,9 @@ public class RoleService(IMiPosDbContext dbContext, IRequestContext requestConte
         var role = await QueryBusinessRoles().SingleOrDefaultAsync(role => role.Id == roleId, cancellationToken)
             ?? throw new NotFoundException("Rol no encontrado", "No se encontró el rol en el negocio.");
 
-        if (role.Code == RoleCodes.Administrator)
+        if (role.Code is RoleCodes.Administrator or RoleCodes.SuperAdmin)
         {
-            throw new BusinessValidationException("Rol protegido", "Los permisos del rol administrador no se pueden modificar.");
+            throw new BusinessValidationException("Rol protegido", "Los permisos de los roles reservados no se pueden modificar.");
         }
 
         var permissionIds = request.PermissionIds.ToHashSet();
@@ -78,6 +91,29 @@ public class RoleService(IMiPosDbContext dbContext, IRequestContext requestConte
 
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    private Role AddRole(
+        Business business, string code, string name, IEnumerable<Permission> permissions)
+    {
+        var role = new Role
+        {
+            Id = Guid.NewGuid(),
+            BusinessId = business.Id,
+            Code = code,
+            Name = name,
+            CreatedAt = business.CreatedAt,
+            UpdatedAt = business.UpdatedAt
+        };
+
+        dbContext.Roles.Add(role);
+        dbContext.RolePermissions.AddRange(permissions.Select(permission => new RolePermission
+        {
+            BusinessId = business.Id,
+            RoleId = role.Id,
+            PermissionId = permission.Id
+        }));
+        return role;
     }
 
     private IQueryable<Role> QueryBusinessRoles()

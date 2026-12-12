@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -10,7 +9,6 @@ using Microsoft.Extensions.Configuration;
 using MiPos.Api.Responses;
 using MiPos.Application.Identity.Responses;
 using MiPos.Application.Organization.Requests;
-using MiPos.Application.Organization.Services;
 using MiPos.Domain.Constants.Identity;
 using MiPos.Domain.Entities.Identity;
 using MiPos.Infrastructure.Persistence;
@@ -76,10 +74,29 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
             INSERT INTO businesses (id, code, name, country_code, currency_code, time_zone)
             VALUES ({existingBusinessId}, 'existing', 'Negocio existente', 'CO', 'COP', 'America/Bogota')
             """);
+        await migrator.MigrateAsync("20261129025349_RemoveBusinessAndBranchCodes");
+        var legacyAdministratorRoleId = await context.Roles.Where(role =>
+            role.BusinessId == existingBusinessId && role.Code == RoleCodes.Administrator)
+            .Select(role => role.Id).SingleAsync();
+        var legacyOwnerId = Guid.NewGuid();
+        var legacyAdminId = Guid.NewGuid();
+        await context.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO users (id, business_id, role_id, username, normalized_username, first_name, email, password_hash, created_at)
+            VALUES
+                ({legacyOwnerId}, {existingBusinessId}, {legacyAdministratorRoleId}, 'legacy-owner', 'LEGACY-OWNER',
+                 'Ana', 'legacy-owner@example.com', 'preserved-hash', now() - interval '1 day'),
+                ({legacyAdminId}, {existingBusinessId}, {legacyAdministratorRoleId}, 'legacy-admin', 'LEGACY-ADMIN',
+                 'Luis', 'legacy-admin@example.com', 'another-hash', now())
+            """);
         await migrator.MigrateAsync();
-        await migrator.MigrateAsync();
+        var legacyOwner = await context.Users.AsNoTracking().SingleAsync(user => user.Id == legacyOwnerId);
+        Assert.Equal("preserved-hash", legacyOwner.PasswordHash);
+        Assert.Equal(RoleCodes.SuperAdmin, await context.Roles.Where(role => role.Id == legacyOwner.RoleId)
+            .Select(role => role.Code).SingleAsync());
+        Assert.Equal(legacyAdministratorRoleId, await context.Users.Where(user => user.Id == legacyAdminId)
+            .Select(user => user.RoleId).SingleAsync());
 
-        var service = new BusinessService(context, new PasswordHasher<User>(), new BranchService(context));
+        var service = MiPosApiFactory.CreateBusinessService(context);
         var created = await service.CreateBusinessAsync(new CreateBusinessRequest
         {
             Name = "Negocio nuevo",
@@ -95,7 +112,7 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
         Assert.Equal(InitialCodes, permissions.Keys.Order(StringComparer.Ordinal));
         var existingCashier = await AssertDefaultRolesAsync(context, existingBusinessId, permissions);
         var createdCashier = await AssertDefaultRolesAsync(context, created.BusinessId, permissions);
-        Assert.Equal(4, await context.Roles.Select(role => role.Id).Distinct().CountAsync());
+        Assert.Equal(6, await context.Roles.Select(role => role.Id).Distinct().CountAsync());
 
         foreach (var (username, businessId, roleId, isActive, isDeleted) in new[]
         {
@@ -142,12 +159,12 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
             join role in context.Roles on assignment.RoleId equals role.Id
             where assignment.PermissionId == addedPermission.Id
             select role.Code).ToListAsync();
-        Assert.Equal(new[] { RoleCodes.Administrator, RoleCodes.Administrator }, recipients);
+        Assert.Equal(new[] { RoleCodes.Administrator, RoleCodes.Administrator, RoleCodes.SuperAdmin, RoleCodes.SuperAdmin }, recipients.Order());
 
         using var api = factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
             config.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:DefaultConnection"] = connection })));
         using var client = api.CreateClient();
-        MiPosApiFactory.Authorize(api, client, created.BusinessId);
+        MiPosApiFactory.Authorize(api, client, created.BusinessId, PermissionCodes.UsersAndRolesManage);
 
         using var catalogResponse = await client.GetAsync(PermissionsPath);
         Assert.Equal(HttpStatusCode.OK, catalogResponse.StatusCode);
@@ -164,10 +181,13 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
         using var rolesResponse = await client.GetAsync(RolesPath);
         Assert.Equal(HttpStatusCode.OK, rolesResponse.StatusCode);
         var roles = (await rolesResponse.Content.ReadFromJsonAsync<ApiResponse<List<RoleResponse>>>())!.Data!;
-        Assert.Equal(2, roles.Count);
+        Assert.Equal(3, roles.Count);
         var administrator = Assert.Single(roles, role => role.Code == RoleCodes.Administrator);
         var cashier = Assert.Single(roles, role => role.Code == RoleCodes.Cashier);
-        Assert.Equal(1, administrator.UsersCount);
+        Assert.Equal(0, administrator.UsersCount);
+        var superAdmin = Assert.Single(roles, role => role.Code == RoleCodes.SuperAdmin);
+        Assert.Equal(1, superAdmin.UsersCount);
+        Assert.Equal(catalog.Select(permission => permission.Id), superAdmin.Permissions.Select(permission => permission.Id));
         Assert.Equal(2, cashier.UsersCount);
         Assert.Equal(catalog.Select(permission => permission.Id), administrator.Permissions.Select(permission => permission.Id));
         Assert.Equal(createdCashier, cashier.Id);
@@ -191,6 +211,9 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
         using var protectedRole = await client.PutAsJsonAsync($"{RolesPath}/{administrator.Id}/permissions",
             new { permissionIds = Array.Empty<Guid>() });
         await ErrorHandlingTests.AssertApiError(protectedRole, 422);
+        using var protectedSuperAdmin = await client.PutAsJsonAsync($"{RolesPath}/{superAdmin.Id}/permissions",
+            new { permissionIds = Array.Empty<Guid>() });
+        await ErrorHandlingTests.AssertApiError(protectedSuperAdmin, 422);
         using var foreignRole = await client.PutAsJsonAsync($"{RolesPath}/{existingCashier}/permissions",
             new { permissionIds = Array.Empty<Guid>() });
         await ErrorHandlingTests.AssertApiError(foreignRole, 404);
@@ -213,9 +236,10 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
         MiPosDbContext context, Guid businessId, Dictionary<string, Permission> permissions)
     {
         var roles = await context.Roles.AsNoTracking().Where(role => role.BusinessId == businessId).ToListAsync();
-        Assert.Equal(2, roles.Count);
+        Assert.Equal(3, roles.Count);
         var administrator = Assert.Single(roles, role => role.Code == RoleCodes.Administrator);
         var cashier = Assert.Single(roles, role => role.Code == RoleCodes.Cashier);
+        var superAdmin = Assert.Single(roles, role => role.Code == RoleCodes.SuperAdmin);
         Assert.Equal("Administrador", administrator.Name);
         Assert.Equal("Cajero", cashier.Name);
         Assert.All(roles, role =>
@@ -230,6 +254,8 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
         var assignments = await context.RolePermissions.Where(assignment => assignment.BusinessId == businessId).ToListAsync();
         Assert.Equal(permissions.Values.Select(permission => permission.Id).Order(),
             assignments.Where(assignment => assignment.RoleId == administrator.Id).Select(assignment => assignment.PermissionId).Order());
+        Assert.Equal(permissions.Values.Select(permission => permission.Id).Order(),
+            assignments.Where(assignment => assignment.RoleId == superAdmin.Id).Select(assignment => assignment.PermissionId).Order());
         Assert.Equal(new[] { permissions[PermissionCodes.PosSell].Id, permissions[PermissionCodes.CashRegisterOpenClose].Id }.Order(),
             assignments.Where(assignment => assignment.RoleId == cashier.Id).Select(assignment => assignment.PermissionId).Order());
         return cashier.Id;

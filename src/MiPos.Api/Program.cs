@@ -1,3 +1,4 @@
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -5,7 +6,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 using MiPos.Api.Errors;
 using MiPos.Api.Identity;
+using MiPos.Api.Logging;
 using MiPos.Api.Responses;
+using MiPos.Application.Catalog.Interfaces;
+using MiPos.Application.Catalog.Services;
 using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Identity.Interfaces;
 using MiPos.Application.Identity.Services;
@@ -49,6 +53,21 @@ builder.Services.AddControllers()
         };
     });
 builder.Services.AddProblemDetails();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("AppTelemetry", context =>
+    {
+        var userId = OperationalLog.GetUserId(context);
+        return RateLimitPartition.GetFixedWindowLimiter(userId, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 120,
+            Window = TimeSpan.FromMinutes(1)
+        });
+    });
+});
+builder.Services.AddSingleton<OperationalLogWriter>();
+builder.Services.AddHostedService(services => services.GetRequiredService<OperationalLogWriter>());
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddOpenApi(options =>
 {
@@ -87,6 +106,7 @@ builder.Services.AddScoped<IRoleService, RoleService>();
 builder.Services.AddScoped<ITypologyService, TypologyService>();
 builder.Services.AddScoped<IBusinessService, BusinessService>();
 builder.Services.AddScoped<IBranchService, BranchService>();
+builder.Services.AddScoped<ICategoryService, CategoryService>();
 builder.Services.AddDbContext<IMiPosDbContext, MiPosDbContext>(options =>
 {
     var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
@@ -100,6 +120,11 @@ builder.Services.AddDbContext<IMiPosDbContext, MiPosDbContext>(options =>
 
 var app = builder.Build();
 
+app.UseRouting();
+if (app.Services.GetRequiredService<OperationalLogWriter>().Enabled)
+{
+    app.UseMiddleware<ApiRequestLoggingMiddleware>();
+}
 app.UseExceptionHandler();
 app.UseStatusCodePages(async context =>
 {
@@ -120,6 +145,7 @@ app.UseStatusCodePages(async context =>
         StatusCodes.Status404NotFound => ("Recurso no encontrado", "No se encontró el recurso solicitado."),
         StatusCodes.Status405MethodNotAllowed => ("Método no permitido", "El recurso no admite el método solicitado."),
         StatusCodes.Status415UnsupportedMediaType => ("Formato no admitido", "El formato del contenido enviado no es compatible."),
+        StatusCodes.Status429TooManyRequests => ("Demasiadas solicitudes", "Intenta de nuevo más tarde."),
         >= 500 => ("Error del servidor", "Ocurrió un error al procesar la solicitud."),
         _ => ("No se pudo procesar la solicitud", "Revisa la solicitud e inténtalo de nuevo.")
     };
@@ -131,6 +157,7 @@ app.UseStatusCodePages(async context =>
 app.UseCors(corsPolicy);
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 if (app.Environment.IsDevelopment())
 {

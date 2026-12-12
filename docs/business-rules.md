@@ -85,10 +85,12 @@ individual branch assignments are outside the initial authorization model.
 
 Permissions form a global catalog maintained by the development team.
 Each business owns its roles and their assignments. New and existing businesses
-start with two roles:
+start with three roles:
 
-- `ADMINISTRATOR` (Administrador) is reserved and retains access to the entire
-  catalog, including permissions added in future migrations.
+- `SUPERADMIN` (Superadministrador) is the business owner provisioned at
+  registration. Only the owner can assign `ADMINISTRATOR` to another user.
+- `ADMINISTRATOR` (Administrador) has the same operational permissions.
+  Both reserved roles retain all catalog permissions, including future entries.
 - `CASHIER` (Cajero) starts with `POS_SELL` and `CASH_REGISTER_OPEN_CLOSE`.
   Each business can customize the permissions assigned to its cashier role.
 
@@ -110,15 +112,16 @@ permission-based authorization is implemented, access to the administration
 panel will require `ADMIN_ACCESS` and each administrative module will also
 require its own permission. Branch settings such as table management,
 inventory and operation mode apply independently of permissions. Role
-permission updates protect the reserved administrator role and its complete
-set of assignments.
+permission updates protect both reserved roles and their complete
+sets of assignments.
 
 User management requires a valid JWT with `USERS_AND_ROLES_MANAGE` and is
 scoped to the authenticated business. The profile uses the authenticated user
 and business and requires a valid JWT. The assigned role must be active and
 belong to that business. Users
 cannot deactivate their own account. Deactivation and role changes must preserve
-at least one active administrator in the business.
+at least one active administrator or superadministrator in the business. The owner
+account can update its personal details through the profile endpoint.
 
 ## 5. Typologies
 

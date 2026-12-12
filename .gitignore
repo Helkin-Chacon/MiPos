@@ -27,3 +27,9 @@ appsettings.*.Local.json
 secrets.json
 *.pfx
 *.p12
+
+# Local operational logs
+/logs/
+
+# Local Bruno collection and synchronization state
+/bruno/
