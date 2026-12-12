@@ -18,6 +18,22 @@ using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
+const string corsPolicy = "PosWeb";
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy(corsPolicy, policy =>
+    {
+        if (allowedOrigins.Length > 0)
+        {
+            policy.WithOrigins(allowedOrigins)
+                .AllowAnyHeader()
+                .AllowAnyMethod();
+        }
+    });
+});
+
 builder.Services.AddControllers()
     .ConfigureApiBehaviorOptions(options =>
     {
@@ -112,6 +128,7 @@ app.UseStatusCodePages(async context =>
     await httpContext.Response.WriteAsJsonAsync(new ApiResponse<object> { Error = error }, httpContext.RequestAborted);
 });
 
+app.UseCors(corsPolicy);
 app.UseAuthentication();
 app.UseAuthorization();
 
