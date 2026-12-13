@@ -13,7 +13,6 @@ namespace MiPos.Api.Controllers;
 public class BusinessesController(IBusinessService service, IRequestContext requestContext) : ControllerBase
 {
     [HttpGet("{businessId:guid}")]
-    [EndpointName("GetBusinessById")]
     public async Task<ActionResult<ApiResponse<BusinessResponse>>> GetBusinessById(Guid businessId, CancellationToken cancellationToken)
     {
         if (businessId != requestContext.BusinessId)
@@ -26,7 +25,6 @@ public class BusinessesController(IBusinessService service, IRequestContext requ
     }
 
     [HttpPost]
-    [EndpointName("CreateBusiness")]
     public async Task<ActionResult<ApiResponse<CreateBusinessResponse>>> CreateBusiness(
         CreateBusinessRequest request, CancellationToken cancellationToken)
     {
@@ -37,7 +35,6 @@ public class BusinessesController(IBusinessService service, IRequestContext requ
 
     [Authorize]
     [HttpPut("{businessId:guid}")]
-    [EndpointName("UpdateBusiness")]
     public async Task<ActionResult<ApiResponse<BusinessResponse>>> UpdateBusiness(
         Guid businessId, UpdateBusinessRequest request, CancellationToken cancellationToken)
     {
