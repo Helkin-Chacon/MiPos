@@ -9,7 +9,6 @@ namespace MiPos.Api.Controllers;
 public class HealthController : ControllerBase
 {
     [HttpGet]
-    [EndpointName("GetHealth")]
     [ProducesResponseType<string>(StatusCodes.Status200OK, "text/plain")]
     public ContentResult GetHealth() => Content("Healthy", "text/plain");
 }
