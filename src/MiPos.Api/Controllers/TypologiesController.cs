@@ -13,7 +13,6 @@ public class TypologiesController(
     ITypologyService service) : ControllerBase
 {
     [HttpGet]
-    [EndpointName("GetTypologies")]
     [AllowAnonymous]
     public async Task<ActionResult<ApiResponse<List<TypologyResponse>>>> GetTypologies([FromQuery] int? groupId, [FromQuery] int? parentId, CancellationToken cancellationToken)
     {
@@ -23,7 +22,6 @@ public class TypologiesController(
     }
 
     [HttpGet("{typologyId:int}")]
-    [EndpointName("GetTypologyById")]
     [AllowAnonymous]
     public async Task<ActionResult<ApiResponse<TypologyResponse>>> GetTypologyById(int typologyId, CancellationToken cancellationToken)
     {

@@ -14,7 +14,6 @@ namespace MiPos.Api.Controllers;
 public class BranchesController(IBranchService service, IRequestContext requestContext) : ControllerBase
 {
     [HttpGet("/api/v1/businesses/{businessId:guid}/branches")]
-    [EndpointName("GetBranchesByBusinessId")]
     public async Task<ActionResult<ApiResponse<List<BranchResponse>>>> GetBranchesByBusinessId(Guid businessId, CancellationToken cancellationToken)
     {
         if (businessId != requestContext.BusinessId)
@@ -27,7 +26,6 @@ public class BranchesController(IBranchService service, IRequestContext requestC
     }
 
     [HttpGet("{branchId:guid}")]
-    [EndpointName("GetBranchById")]
     public async Task<ActionResult<ApiResponse<BranchResponse>>> GetBranchById(Guid branchId, CancellationToken cancellationToken)
     {
         var branch = await service.GetBranchByIdAsync(requestContext.BusinessId, branchId, cancellationToken);
@@ -35,7 +33,6 @@ public class BranchesController(IBranchService service, IRequestContext requestC
     }
 
     [HttpPost("/api/v1/businesses/{businessId:guid}/branches")]
-    [EndpointName("CreateBranch")]
     public async Task<ActionResult<ApiResponse<BranchResponse>>> CreateBranch(
         Guid businessId, CreateBranchRequest request, CancellationToken cancellationToken)
     {
@@ -50,7 +47,6 @@ public class BranchesController(IBranchService service, IRequestContext requestC
     }
 
     [HttpPut("{branchId:guid}")]
-    [EndpointName("UpdateBranch")]
     public async Task<ActionResult<ApiResponse<BranchResponse>>> UpdateBranch(
         Guid branchId, UpdateBranchRequest request, CancellationToken cancellationToken)
     {
