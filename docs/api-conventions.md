@@ -432,6 +432,19 @@ development environments.
 
 Production exposure must be explicitly configured.
 
+### OpenAPI operation identifiers
+
+Every new API endpoint must declare an explicit OpenAPI `operationId`.
+Use the endpoint method name in PascalCase as a string literal and keep it
+unique across the OpenAPI document. For controller actions, use
+`[EndpointName("GetBranchById")]`. For an API endpoint mapped directly in
+ASP.NET Core, use the equivalent `.WithName("GetBranchById")` metadata.
+
+Keep published identifiers stable through route changes and internal method
+renames. Change an existing identifier only for a documented reason. Bruno
+collection synchronization tools such as `bruno-openapi-sync` use it to match
+the same operation across updates.
+
 ## 15. Cancellation and Asynchronous Operations
 
 Use asynchronous methods for database and network operations.

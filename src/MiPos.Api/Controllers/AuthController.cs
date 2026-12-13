@@ -14,6 +14,7 @@ public class AuthController(IAuthenticationService authentication, JwtTokenGener
 {
     [AllowAnonymous]
     [HttpPost("login")]
+    [EndpointName("Login")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult<ApiResponse<LoginResponse>>> Login(LoginRequest request, CancellationToken cancellationToken)
     {

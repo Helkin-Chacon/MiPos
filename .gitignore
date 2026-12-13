@@ -30,3 +30,6 @@ secrets.json
 
 # Local operational logs
 /logs/
+
+# Local Bruno collection and synchronization state
+/bruno/

@@ -12,6 +12,7 @@ namespace MiPos.Api.Controllers;
 public class TelemetryController : ControllerBase
 {
     [HttpPost("events")]
+    [EndpointName("WriteEvent")]
     [EnableRateLimiting("AppTelemetry")]
     [RequestSizeLimit(32 * 1024)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
