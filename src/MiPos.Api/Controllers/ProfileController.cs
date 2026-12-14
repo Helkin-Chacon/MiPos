@@ -13,6 +13,7 @@ namespace MiPos.Api.Controllers;
 public class ProfileController(IProfileService profile) : ControllerBase
 {
     [HttpGet]
+    [EndpointName("GetProfile")]
     public async Task<ActionResult<ApiResponse<UserProfileResponse>>> GetProfile(CancellationToken cancellationToken)
     {
         var result = await profile.GetCurrentUserAsync(cancellationToken);
@@ -20,6 +21,7 @@ public class ProfileController(IProfileService profile) : ControllerBase
     }
 
     [HttpPut]
+    [EndpointName("UpdateProfile")]
     public async Task<ActionResult<ApiResponse<bool>>> UpdateProfile(UpdateProfileRequest request, CancellationToken cancellationToken)
     {
         await profile.UpdateProfileAsync(request, cancellationToken);
@@ -27,6 +29,7 @@ public class ProfileController(IProfileService profile) : ControllerBase
     }
 
     [HttpPut("password")]
+    [EndpointName("ChangePassword")]
     public async Task<ActionResult<ApiResponse<bool>>> ChangePassword(ChangePasswordRequest request, CancellationToken cancellationToken)
     {
         await profile.ChangePasswordAsync(request, cancellationToken);

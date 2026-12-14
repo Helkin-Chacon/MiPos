@@ -113,6 +113,7 @@ Do not introduce schema changes without explaining their purpose.
 ## API Standards
 
 - Use ASP.NET Core Controllers and follow the controller conventions in docs/api-conventions.md.
+- Declare an explicit, unique, stable OpenAPI `operationId` for every API endpoint using the endpoint method name as described in docs/api-conventions.md.
 - Follow REST conventions.
 - Implement endpoints for documented functional needs. Add CRUD operations individually as needed.
 - Use /api/v1/ for API versioning.
