@@ -86,12 +86,20 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
         await ErrorHandlingTests.AssertApiError(foreignCategory, 422);
         Assert.False(await dbContext.Products.AnyAsync());
 
-        using var created = await client.PostAsJsonAsync(ProductsPath, NewProduct(category.Id, " Café ", "00123"));
+        using var created = await client.PostAsJsonAsync(ProductsPath, new
+        {
+            name = " Café ",
+            categoryId = category.Id,
+            unitOfMeasureId = (int)UnitOfMeasure.Unit,
+            barcode = "00123",
+            price = 5000m
+        });
         var coffee = await ReadAsync<ProductResponse>(created, HttpStatusCode.Created);
         using var secondCreated = await client.PostAsJsonAsync(ProductsPath, NewProduct(category.Id, "Té"));
         var tea = await ReadAsync<ProductResponse>(secondCreated, HttpStatusCode.Created);
 
         Assert.Equal("Café", coffee.Name);
+        Assert.Equal((int)ProductType.Product, coffee.ProductTypeId);
         Assert.Equal("00123", coffee.Barcode);
         Assert.Equal(5000m, coffee.Price);
         Assert.Equal("COP", coffee.CurrencyCode);

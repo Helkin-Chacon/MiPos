@@ -325,8 +325,10 @@ in the business currency.
 Sellable products require a category and a positive price with up to four
 decimal places. A category must belong to the authenticated business and
 be active when first assigned to a product. A non-sellable product may
-omit both category and price. Use Product or Service from the product
-type catalog and an active unit of measure.
+omit both category and price. An active unit of measure is required.
+When `productTypeId` is omitted or null, POST uses Product (12) and PUT
+keeps the current type. Explicit values must be active Product or Service
+typologies.
 
 The PUT includes the full editable product, with `isActive` used to
 activate or deactivate it. Use `null` to clear optional values. Barcodes
@@ -375,6 +377,12 @@ and `administratorId` in `data`. The server sets the business country to
 `CO`, currency to `COP`, and both time zones to `America/Bogota`. The
 business and its first branch start active.
 
+The first branch and any additional branches start with dine-in, takeaway
+and delivery enabled. Packaging charges start disabled with per-takeaway-unit
+pricing selected. The packaging amount and default delivery fee start unset,
+and delivery fee overrides are enabled. The registration still accepts
+`branch.usesTables`, which is stored on the first branch.
+
 Send the complete set of editable fields for each PUT. Both operations
 require a JWT from the owning business.
 
@@ -393,6 +401,42 @@ The typology catalog supports `groupId` and `parentId` together. Use group
 11 for departments and Bogotá D. C., or group 12 with the department's
 typology ID as `parentId` for its municipalities. The official DIVIPOLA
 codes are returned as strings and retain their leading zeros.
+
+### Branch POS settings
+
+Use `GET /api/v1/businesses/{businessId}/branches` to load the branches
+available to the authenticated business. The client can select the sole
+active branch automatically or show a selector when multiple active
+branches exist.
+
+`GET /api/v1/branches/{branchId}/pos-settings` (`GetPosSettings`)
+returns the settings for the selected branch. Send the complete settings
+and the version returned by GET to
+`PUT /api/v1/branches/{branchId}/pos-settings` (`UpdatePosSettings`).
+Both operations require an authenticated user and return 404 for a branch
+outside the authenticated business. A stale version returns 409.
+
+Both operations return 200 with the following settings in `data`.
+`branchId` is returned by the server and supplied in the PUT URL.
+
+```json
+{
+  "dineInEnabled": true,
+  "usesTables": false,
+  "takeawayEnabled": true,
+  "deliveryEnabled": true,
+  "packagingChargeEnabled": false,
+  "packagingChargeAmount": null,
+  "packagingChargeMode": "PER_TAKEAWAY_UNIT",
+  "defaultDeliveryFee": null,
+  "allowDeliveryFeeOverride": true,
+  "version": 1
+}
+```
+
+`packagingChargeMode` accepts `PER_ORDER` or `PER_TAKEAWAY_UNIT`.
+Amounts may be null or nonnegative with up to two decimal places.
+The PUT preserves the branch's contact, location, and other operational data.
 
 ### Business user administration
 

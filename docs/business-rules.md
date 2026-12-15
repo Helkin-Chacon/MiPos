@@ -237,7 +237,8 @@ The system supports three initial order types:
 - TAKEAWAY
 - DELIVERY
 
-Each business may enable or disable the available order types.
+Each branch may enable or disable the available order types. All three
+are enabled by default at branch registration.
 
 ### Dine In
 
@@ -518,6 +519,10 @@ cash register session for reporting purposes.
 A closed session cannot receive new normal operations.
 
 ## 14. Additional Charges
+
+Each branch starts with packaging charges disabled and the pricing mode
+set to per takeaway unit. Packaging amount and default delivery fee
+start unset. Delivery fees can be adjusted per order by default.
 
 The database supports configurable additional charges.
 

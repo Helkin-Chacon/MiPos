@@ -34,8 +34,9 @@ public class ProductService(IMiPosDbContext dbContext) : IProductService
 
     public async Task<ProductResponse> CreateProductAsync(Guid businessId, CreateProductRequest request, CancellationToken cancellationToken)
     {
-        await ValidateProductAsync(businessId, request, null, cancellationToken);
-        var product = NewProduct(businessId, request);
+        var productTypeId = request.ProductTypeId ?? (int)ProductType.Product;
+        await ValidateProductAsync(businessId, request, productTypeId, null, cancellationToken);
+        var product = NewProduct(businessId, request, productTypeId);
 
         dbContext.Products.Add(product);
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -52,12 +53,13 @@ public class ProductService(IMiPosDbContext dbContext) : IProductService
             throw new BusinessValidationException("Edición no disponible", "Este endpoint solo edita productos y servicios.");
         }
 
-        await ValidateProductAsync(businessId, request, product.CategoryId, cancellationToken);
+        var productTypeId = request.ProductTypeId ?? product.ProductTypeId;
+        await ValidateProductAsync(businessId, request, productTypeId, product.CategoryId, cancellationToken);
 
         product.Name = request.Name.Trim();
         product.Description = NormalizeOptional(request.Description);
         product.CategoryId = request.CategoryId;
-        product.ProductTypeId = request.ProductTypeId;
+        product.ProductTypeId = productTypeId;
         product.UnitOfMeasureId = request.UnitOfMeasureId;
         product.Barcode = NormalizeOptional(request.Barcode);
         product.IsSellable = request.IsSellable;
@@ -71,10 +73,11 @@ public class ProductService(IMiPosDbContext dbContext) : IProductService
     }
 
     private async Task ValidateProductAsync(
-        Guid businessId, CreateProductRequest request, Guid? previousCategoryId, CancellationToken cancellationToken)
+        Guid businessId, CreateProductRequest request, int productTypeId, Guid? previousCategoryId,
+        CancellationToken cancellationToken)
     {
-        if (request.ProductTypeId is not ((int)ProductType.Product or (int)ProductType.Service)
-            || !await IsActiveTypologyAsync(request.ProductTypeId, TypologyGroup.ProductType, cancellationToken))
+        if (productTypeId is not ((int)ProductType.Product or (int)ProductType.Service)
+            || !await IsActiveTypologyAsync(productTypeId, TypologyGroup.ProductType, cancellationToken))
         {
             throw new BusinessValidationException("Tipo de producto inválido", "Selecciona Producto o Servicio.");
         }
@@ -118,7 +121,7 @@ public class ProductService(IMiPosDbContext dbContext) : IProductService
     public async Task<ComboResponse> CreateComboAsync(Guid businessId, CreateComboRequest request, CancellationToken cancellationToken)
     {
         var productRequest = await ValidateComboAsync(businessId, request, null, cancellationToken);
-        var combo = NewProduct(businessId, productRequest);
+        var combo = NewProduct(businessId, productRequest, (int)ProductType.Combo);
         var components = await BuildComboComponentsAsync(combo, request, combo.CreatedAt, cancellationToken);
         dbContext.Products.Add(combo);
         dbContext.ComboComponents.AddRange(components);
@@ -174,10 +177,9 @@ public class ProductService(IMiPosDbContext dbContext) : IProductService
             Description = request.Description,
             CategoryId = request.CategoryId,
             Price = request.Price,
-            ProductTypeId = (int)ProductType.Combo,
             UnitOfMeasureId = (int)UnitOfMeasure.Unit
         };
-        if (!await IsActiveTypologyAsync(productRequest.ProductTypeId, TypologyGroup.ProductType, cancellationToken))
+        if (!await IsActiveTypologyAsync((int)ProductType.Combo, TypologyGroup.ProductType, cancellationToken))
         {
             throw new BusinessValidationException("Tipo de producto inválido", "El tipo Combo debe estar activo.");
         }
@@ -227,7 +229,7 @@ public class ProductService(IMiPosDbContext dbContext) : IProductService
 
     #endregion
 
-    private static Product NewProduct(Guid businessId, CreateProductRequest request)
+    private static Product NewProduct(Guid businessId, CreateProductRequest request, int productTypeId)
     {
         var now = DateTime.UtcNow;
         return new Product
@@ -237,7 +239,7 @@ public class ProductService(IMiPosDbContext dbContext) : IProductService
             Name = request.Name.Trim(),
             Description = NormalizeOptional(request.Description),
             CategoryId = request.CategoryId,
-            ProductTypeId = request.ProductTypeId,
+            ProductTypeId = productTypeId,
             UnitOfMeasureId = request.UnitOfMeasureId,
             Barcode = NormalizeOptional(request.Barcode),
             IsSellable = request.IsSellable,

@@ -79,6 +79,14 @@ Table branches {
   municipality_id integer
   operation_mode_id integer [not null, note: 'OPERATION_MODE; the API assigns CASH_REGISTER_ONLY by default']
   uses_tables boolean [not null, default: false]
+  dine_in_enabled boolean [not null, default: true]
+  takeaway_enabled boolean [not null, default: true]
+  delivery_enabled boolean [not null, default: true]
+  packaging_charge_enabled boolean [not null, default: false]
+  packaging_charge_amount decimal(18,2)
+  packaging_charge_mode varchar [not null, default: 'PER_TAKEAWAY_UNIT', note: 'PER_ORDER or PER_TAKEAWAY_UNIT']
+  default_delivery_fee decimal(18,2)
+  allow_delivery_fee_override boolean [not null, default: true]
   inventory_enabled boolean [not null, default: false]
   time_zone varchar [note: 'If empty, inherits the business time zone']
   is_active boolean [not null, default: true]

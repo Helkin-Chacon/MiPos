@@ -14,6 +14,7 @@ using MiPos.Application.Organization.Responses;
 using MiPos.Application.Typologies.Responses;
 using MiPos.Domain.Constants.Identity;
 using MiPos.Domain.Entities.Identity;
+using MiPos.Domain.Entities.Organization;
 using MiPos.Domain.Enums.Typologies;
 using MiPos.Infrastructure.Persistence;
 using Npgsql;
@@ -25,6 +26,14 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
 {
     private const string TestConnectionVariable = "MIPOS_ORGANIZATION_TEST_CONNECTION";
     private const string BusinessesPath = "/api/v1/businesses";
+
+    [Fact]
+    public async Task BusinessDetailsRequireAuthentication()
+    {
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync($"{BusinessesPath}/{Guid.NewGuid()}");
+        await ErrorHandlingTests.AssertApiError(response, 401);
+    }
 
     [Fact]
     public async Task InvalidRequestsKeepTheValidationEnvelope()
@@ -139,6 +148,7 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         Assert.True(firstBranch.IsActive);
         Assert.True(firstBranch.UsesTables);
         Assert.True(firstBranch.InventoryEnabled);
+        AssertDefaultPosSettings(firstBranch);
 
         var administrator = await setup.Users.SingleAsync(user => user.Id == registration.AdministratorId);
         Assert.Equal(business.Id, administrator.BusinessId);
@@ -214,6 +224,7 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         Assert.False(branch.InventoryEnabled);
         Assert.True(branch.IsActive);
         Assert.Equal(1, branch.Version);
+        AssertDefaultPosSettings(await setup.Branches.AsNoTracking().SingleAsync(item => item.Id == branch.Id));
         using var wrongMode = await client.PostAsJsonAsync(branchesPath,
             NewBranch(operationModeId: (int)DeviceType.CashRegister));
         await ErrorHandlingTests.AssertApiError(wrongMode, 422);
@@ -246,6 +257,67 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         await setup.SaveChangesAsync();
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => concurrent.SaveChangesAsync());
         await AssertGeographyAsync(client, setup, business, branch, explicitTimeZone);
+        await AssertPosSettingsAsync(api, client, firstBranch.Id, explicitTimeZone.Id);
+    }
+
+    private static async Task AssertPosSettingsAsync(WebApplicationFactory<Program> api, HttpClient client,
+        Guid branchId, Guid foreignBranchId)
+    {
+        var branchPath = $"/api/v1/branches/{branchId}";
+        var path = $"{branchPath}/pos-settings";
+        using var anonymousClient = api.CreateClient();
+        using var unauthorized = await anonymousClient.GetAsync(path);
+        await ErrorHandlingTests.AssertApiError(unauthorized, 401);
+
+        using var foreign = await client.GetAsync($"/api/v1/branches/{foreignBranchId}/pos-settings");
+        await ErrorHandlingTests.AssertApiError(foreign, 404);
+
+        using var read = await client.GetAsync(path);
+        var initial = await ReadAsync<PosSettingsResponse>(read, HttpStatusCode.OK);
+        Assert.Equal(branchId, initial.BranchId);
+        Assert.True(initial.UsesTables);
+        Assert.True(initial.AllowDeliveryFeeOverride);
+        Assert.Null(initial.DefaultDeliveryFee);
+
+        var request = new UpdatePosSettingsRequest
+        {
+            DineInEnabled = false,
+            UsesTables = false,
+            TakeawayEnabled = true,
+            DeliveryEnabled = true,
+            PackagingChargeEnabled = true,
+            PackagingChargeAmount = 2000.50m,
+            PackagingChargeMode = "PER_ORDER",
+            DefaultDeliveryFee = 3500m,
+            AllowDeliveryFeeOverride = false,
+            Version = initial.Version
+        };
+        using var update = await client.PutAsJsonAsync(path, request);
+        var updated = await ReadAsync<PosSettingsResponse>(update, HttpStatusCode.OK);
+        Assert.Equal(initial.Version + 1, updated.Version);
+        Assert.False(updated.DineInEnabled);
+        Assert.False(updated.UsesTables);
+        Assert.True(updated.PackagingChargeEnabled);
+        Assert.Equal(request.PackagingChargeAmount, updated.PackagingChargeAmount);
+        Assert.Equal(request.PackagingChargeMode, updated.PackagingChargeMode);
+        Assert.Equal(request.DefaultDeliveryFee, updated.DefaultDeliveryFee);
+        Assert.False(updated.AllowDeliveryFeeOverride);
+
+        using var persistedRead = await client.GetAsync(path);
+        var persisted = await ReadAsync<PosSettingsResponse>(persistedRead, HttpStatusCode.OK);
+        Assert.Equal(updated.Version, persisted.Version);
+        Assert.Equal(request.DefaultDeliveryFee, persisted.DefaultDeliveryFee);
+        using var branchRead = await client.GetAsync(branchPath);
+        var branch = await ReadAsync<BranchResponse>(branchRead, HttpStatusCode.OK);
+        Assert.False(branch.UsesTables);
+        Assert.Equal("Calle 10", branch.Address);
+
+        using var stale = await client.PutAsJsonAsync(path, request);
+        await ErrorHandlingTests.AssertApiError(stale, 409);
+        request.Version = updated.Version;
+        request.PackagingChargeMode = "INVALID";
+        using var invalid = await client.PutAsJsonAsync(path, request);
+        await ErrorHandlingTests.AssertApiError(invalid, 400);
     }
 
     private static async Task AssertGeographyAsync(HttpClient client, MiPosDbContext database, BusinessResponse business,
@@ -387,6 +459,18 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         Assert.Null(clearedBranch.MunicipalityId);
         Assert.Equal(persistedBusiness.TimeZone, clearedBranch.TimeZone);
         Assert.Equal((int)OperationMode.CashRegisterOnly, clearedBranch.OperationModeId);
+    }
+
+    private static void AssertDefaultPosSettings(Branch branch)
+    {
+        Assert.True(branch.DineInEnabled);
+        Assert.True(branch.TakeawayEnabled);
+        Assert.True(branch.DeliveryEnabled);
+        Assert.False(branch.PackagingChargeEnabled);
+        Assert.Null(branch.PackagingChargeAmount);
+        Assert.Equal("PER_TAKEAWAY_UNIT", branch.PackagingChargeMode);
+        Assert.Null(branch.DefaultDeliveryFee);
+        Assert.True(branch.AllowDeliveryFeeOverride);
     }
 
     private static CreateBusinessRequest NewBusiness(string suffix = "market") =>

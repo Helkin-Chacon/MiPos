@@ -9,7 +9,7 @@ public class CreateProductRequest
 
     public string? Description { get; set; }
     public Guid? CategoryId { get; set; }
-    public int ProductTypeId { get; set; }
+    public int? ProductTypeId { get; set; }
     public int UnitOfMeasureId { get; set; }
 
     [StringLength(100)]

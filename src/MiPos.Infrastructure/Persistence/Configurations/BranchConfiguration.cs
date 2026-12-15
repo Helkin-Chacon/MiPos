@@ -9,7 +9,9 @@ internal class BranchConfiguration : IEntityTypeConfiguration<Branch>
 {
     public void Configure(EntityTypeBuilder<Branch> builder)
     {
-        builder.ToTable("branches");
+        builder.ToTable("branches", table =>
+            table.HasCheckConstraint("ck_branches_packaging_charge_mode",
+                "packaging_charge_mode IN ('PER_ORDER', 'PER_TAKEAWAY_UNIT')"));
         builder.HasKey(entity => entity.Id);
 
         builder.Property(entity => entity.Id).HasColumnName("id").ValueGeneratedNever();
@@ -21,6 +23,15 @@ internal class BranchConfiguration : IEntityTypeConfiguration<Branch>
         builder.Property(entity => entity.Phone).HasColumnName("phone").HasColumnType("varchar");
         builder.Property(entity => entity.OperationModeId).HasColumnName("operation_mode_id");
         builder.Property(entity => entity.UsesTables).HasColumnName("uses_tables").HasDefaultValue(false);
+        builder.Property(entity => entity.DineInEnabled).HasColumnName("dine_in_enabled").HasDefaultValue(true);
+        builder.Property(entity => entity.TakeawayEnabled).HasColumnName("takeaway_enabled").HasDefaultValue(true);
+        builder.Property(entity => entity.DeliveryEnabled).HasColumnName("delivery_enabled").HasDefaultValue(true);
+        builder.Property(entity => entity.PackagingChargeEnabled).HasColumnName("packaging_charge_enabled").HasDefaultValue(false);
+        builder.Property(entity => entity.PackagingChargeAmount).HasColumnName("packaging_charge_amount").HasPrecision(18, 2);
+        builder.Property(entity => entity.PackagingChargeMode).HasColumnName("packaging_charge_mode")
+            .HasColumnType("varchar").HasDefaultValue(Branch.DefaultPackagingChargeMode);
+        builder.Property(entity => entity.DefaultDeliveryFee).HasColumnName("default_delivery_fee").HasPrecision(18, 2);
+        builder.Property(entity => entity.AllowDeliveryFeeOverride).HasColumnName("allow_delivery_fee_override").HasDefaultValue(true);
         builder.Property(entity => entity.InventoryEnabled).HasColumnName("inventory_enabled").HasDefaultValue(false);
         builder.Property(entity => entity.TimeZone).HasColumnName("time_zone").HasColumnType("varchar");
         builder.Property(entity => entity.IsActive).HasColumnName("is_active").HasDefaultValue(true);

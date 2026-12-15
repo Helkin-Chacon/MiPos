@@ -12,6 +12,7 @@ namespace MiPos.Api.Controllers;
 [Route("api/v1/businesses")]
 public class BusinessesController(IBusinessService service, IRequestContext requestContext) : ControllerBase
 {
+    [Authorize]
     [HttpGet("{businessId:guid}")]
     [EndpointName("GetBusinessById")]
     public async Task<ActionResult<ApiResponse<BusinessResponse>>> GetBusinessById(Guid businessId, CancellationToken cancellationToken)

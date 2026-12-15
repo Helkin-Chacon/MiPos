@@ -529,6 +529,29 @@ namespace MiPos.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("MiPos.Domain.Entities.Organization.Branch", b =>
                 {
+                    b.Property<bool>("AllowDeliveryFeeOverride")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("allow_delivery_fee_override");
+
+                    b.Property<decimal?>("DefaultDeliveryFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("default_delivery_fee");
+
+                    b.Property<bool>("DeliveryEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("delivery_enabled");
+
+                    b.Property<bool>("DineInEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("dine_in_enabled");
+
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
@@ -580,9 +603,33 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("operation_mode_id");
 
+                    b.Property<decimal?>("PackagingChargeAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("packaging_charge_amount");
+
+                    b.Property<bool>("PackagingChargeEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("packaging_charge_enabled");
+
+                    b.Property<string>("PackagingChargeMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("varchar")
+                        .HasDefaultValue("PER_TAKEAWAY_UNIT")
+                        .HasColumnName("packaging_charge_mode");
+
                     b.Property<string>("Phone")
                         .HasColumnType("varchar")
                         .HasColumnName("phone");
+
+                    b.Property<bool>("TakeawayEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("takeaway_enabled");
 
                     b.Property<string>("TimeZone")
                         .HasColumnType("varchar")
@@ -616,7 +663,10 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                     b.HasIndex("Id", "BusinessId")
                         .IsUnique();
 
-                    b.ToTable("branches", (string)null);
+                    b.ToTable("branches", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_branches_packaging_charge_mode", "packaging_charge_mode IN ('PER_ORDER', 'PER_TAKEAWAY_UNIT')");
+                        });
                 });
 
             modelBuilder.Entity("MiPos.Domain.Entities.Organization.Business", b =>

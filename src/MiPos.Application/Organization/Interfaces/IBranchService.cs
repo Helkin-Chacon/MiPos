@@ -12,4 +12,9 @@ public interface IBranchService
     Task<BranchResponse> CreateBranchAsync(Guid businessId, CreateBranchRequest request, CancellationToken cancellationToken);
 
     Task<BranchResponse> UpdateBranchAsync(Guid businessId, Guid branchId, UpdateBranchRequest request, CancellationToken cancellationToken);
+
+    Task<PosSettingsResponse> GetPosSettingsAsync(Guid businessId, Guid branchId, CancellationToken cancellationToken);
+
+    Task<PosSettingsResponse> UpdatePosSettingsAsync(Guid businessId, Guid branchId, UpdatePosSettingsRequest request,
+        CancellationToken cancellationToken);
 }
