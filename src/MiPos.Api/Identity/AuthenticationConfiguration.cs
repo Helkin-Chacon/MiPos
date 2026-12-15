@@ -49,8 +49,15 @@ internal static class AuthenticationConfiguration
                 };
             });
 
-        services.AddAuthorization(options => options.AddPolicy(PermissionCodes.UsersAndRolesManage, policy => policy
-            .RequireAuthenticatedUser()
-            .RequireClaim(JwtTokenGenerator.PermissionClaim, PermissionCodes.UsersAndRolesManage)));
+        services.AddAuthorization(options =>
+        {
+            options.AddPolicy(PermissionCodes.UsersAndRolesManage, policy => policy
+                .RequireAuthenticatedUser()
+                .RequireClaim(JwtTokenGenerator.PermissionClaim, PermissionCodes.UsersAndRolesManage));
+
+            options.AddPolicy(PermissionCodes.CatalogAccess, policy => policy
+                .RequireAuthenticatedUser()
+                .RequireClaim(JwtTokenGenerator.PermissionClaim, PermissionCodes.CatalogAccess));
+        });
     }
 }

@@ -14,6 +14,8 @@ public interface IMiPosDbContext
     DbSet<Business> Businesses { get; }
     DbSet<Branch> Branches { get; }
     DbSet<Category> Categories { get; }
+    DbSet<Product> Products { get; }
+    DbSet<ComboComponent> ComboComponents { get; }
     DbSet<User> Users { get; }
     DbSet<Role> Roles { get; }
     DbSet<Permission> Permissions { get; }

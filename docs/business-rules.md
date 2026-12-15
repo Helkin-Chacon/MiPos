@@ -193,12 +193,8 @@ Categories are configurable by each business.
 
 ### Prices
 
-Products may have prices associated with price lists.
-
-The initial MVP uses a default price list.
-
-The database supports multiple price lists, but advanced price
-list management is not initially required.
+Each sellable product has one current sale price in the business currency.
+Non-sellable products may omit the price.
 
 The price assigned to an order item is preserved when the item
 is added to the order.
@@ -806,7 +802,6 @@ initial architecture.
 
 - Categories
 - Products
-- Default price list
 - Combos
 
 ### Priority 3 - Restaurant Operations

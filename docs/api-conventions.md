@@ -316,6 +316,54 @@ Successful updates return `data: true`. A duplicate username returns 409
 and an incorrect current password returns 422. Existing JWTs remain valid until
 their original expiration after a password change.
 
+### Product prices
+
+`POST /api/v1/products` and `PUT /api/v1/products/{productId}` accept the
+product's current sale price in the `price` field. The price is expressed
+in the business currency.
+
+Sellable products require a category and a positive price with up to four
+decimal places. A category must belong to the authenticated business and
+be active when first assigned to a product. A non-sellable product may
+omit both category and price. Use Product or Service from the product
+type catalog and an active unit of measure.
+
+The PUT includes the full editable product, with `isActive` used to
+activate or deactivate it. Use `null` to clear optional values. Barcodes
+are strings that retain leading zeroes and are unique per business when
+provided. The list supports `search` by name and the `categoryId` and
+`isActive` filters.
+Results are ordered by name and then identifier.
+
+Use `GET /api/v1/products/by-barcode?barcode=00123` to find a product by
+its exact barcode in the authenticated business. The barcode is required
+and accepts up to 100 characters. The endpoint returns 404 when the
+business has no matching product.
+
+### Fixed combos
+
+`GET /api/v1/combos` lists combo products for the authenticated business
+in `data.items`. It supports `search`, `categoryId`, `isActive`, `page`,
+and `pageSize`. Use the detail endpoint to retrieve the components.
+
+Use `POST /api/v1/combos` with `name`, `categoryId`, `price`, optional
+`description`, and a nonempty `components` list. Each component has a
+`productId` and a positive `quantity` with up to four decimal places.
+Component products must be distinct, belong to the authenticated business,
+and have a type other than Combo.
+
+The server creates the sellable Combo product and its components in one
+transaction. It uses the Unit typology and preserves the component order
+from the request. The response is 201 with `data.product` and
+`data.components`, and a Location pointing to `GET /api/v1/combos/{comboId}`.
+The GET returns the same shape. Use `data.product.id` as the combo identifier.
+
+`PUT /api/v1/combos/{comboId}` accepts the full combo and an explicit
+`isActive` boolean. The submitted components replace the previous
+composition and retain the submitted order. Use `isActive: false` to
+deactivate the combo or `isActive: true` to reactivate it. The response
+is 200 with the updated combo.
+
 ### Business contact and branch location
 
 Business and branch contracts identify each record by its UUID.

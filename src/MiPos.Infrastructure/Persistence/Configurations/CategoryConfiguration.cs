@@ -26,7 +26,7 @@ internal class CategoryConfiguration : IEntityTypeConfiguration<Category>
         builder.Property(entity => entity.UpdatedAt).HasColumnName("updated_at").HasDefaultValueSql("now()");
         builder.Property(entity => entity.Version).HasColumnName("version").HasDefaultValue(1L).IsConcurrencyToken();
 
-        builder.HasIndex(entity => new { entity.Id, entity.BusinessId }).IsUnique();
+        builder.HasAlternateKey(entity => new { entity.Id, entity.BusinessId });
         builder.HasIndex(entity => new { entity.BusinessId, entity.Code }).IsUnique()
             .HasDatabaseName(BusinessCodeIndexName);
         builder.HasOne<Business>().WithMany().HasForeignKey(entity => entity.BusinessId)
