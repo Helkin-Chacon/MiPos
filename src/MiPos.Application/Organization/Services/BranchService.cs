@@ -26,10 +26,8 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
 
     public async Task<BranchResponse> GetBranchByIdAsync(Guid businessId, Guid branchId, CancellationToken cancellationToken)
     {
-        var branch = await dbContext.Branches.AsNoTracking().Include(branch => branch.Business)
-            .SingleOrDefaultAsync(branch => branch.Id == branchId && branch.BusinessId == businessId && branch.DeletedAt == null && branch.Business.DeletedAt == null,
-                cancellationToken)
-            ?? throw new NotFoundException("Establecimiento no encontrado", "No existe un establecimiento con ese identificador.");
+        var branch = await FindBranchAsync(dbContext.Branches.AsNoTracking().Include(branch => branch.Business),
+            businessId, branchId, cancellationToken);
 
         return ToResponse(branch);
     }
@@ -73,10 +71,8 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
     public async Task<BranchResponse> UpdateBranchAsync(
         Guid businessId, Guid branchId, UpdateBranchRequest request, CancellationToken cancellationToken)
     {
-        var branch = await dbContext.Branches.Include(branch => branch.Business)
-            .SingleOrDefaultAsync(branch => branch.Id == branchId && branch.BusinessId == businessId &&
-                branch.DeletedAt == null && branch.Business.DeletedAt == null, cancellationToken)
-            ?? throw new NotFoundException("Establecimiento no encontrado", "No existe un establecimiento con ese identificador.");
+        var branch = await FindBranchAsync(dbContext.Branches.Include(branch => branch.Business),
+            businessId, branchId, cancellationToken);
 
         await ValidateLocationAsync(request.DepartmentId, request.MunicipalityId, cancellationToken);
         var operationModeId = await GetOperationModeIdAsync(request.OperationModeId, cancellationToken);
@@ -96,6 +92,66 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
         await dbContext.SaveChangesAsync(cancellationToken);
         return ToResponse(branch);
     }
+
+    public async Task<PosSettingsResponse> GetPosSettingsAsync(
+        Guid businessId, Guid branchId, CancellationToken cancellationToken)
+    {
+        var branch = await FindBranchAsync(dbContext.Branches.AsNoTracking(), businessId, branchId, cancellationToken);
+        return ToPosSettingsResponse(branch);
+    }
+
+    public async Task<PosSettingsResponse> UpdatePosSettingsAsync(
+        Guid businessId, Guid branchId, UpdatePosSettingsRequest request, CancellationToken cancellationToken)
+    {
+        var branch = await FindBranchAsync(dbContext.Branches, businessId, branchId, cancellationToken);
+        if (branch.Version != request.Version)
+        {
+            throw new ConflictException("Configuración actualizada", "Vuelve a cargar la configuración del POS antes de guardar.");
+        }
+
+        if (HasFractionBeyondCents(request.PackagingChargeAmount) || HasFractionBeyondCents(request.DefaultDeliveryFee))
+        {
+            throw new BusinessValidationException("Valor inválido", "Los valores del POS admiten hasta dos decimales.");
+        }
+
+        branch.DineInEnabled = request.DineInEnabled;
+        branch.UsesTables = request.UsesTables;
+        branch.TakeawayEnabled = request.TakeawayEnabled;
+        branch.DeliveryEnabled = request.DeliveryEnabled;
+        branch.PackagingChargeEnabled = request.PackagingChargeEnabled;
+        branch.PackagingChargeAmount = request.PackagingChargeAmount;
+        branch.PackagingChargeMode = request.PackagingChargeMode;
+        branch.DefaultDeliveryFee = request.DefaultDeliveryFee;
+        branch.AllowDeliveryFeeOverride = request.AllowDeliveryFeeOverride;
+        branch.UpdatedAt = DateTime.UtcNow;
+        branch.Version++;
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return ToPosSettingsResponse(branch);
+    }
+
+    private static bool HasFractionBeyondCents(decimal? amount) =>
+        amount is decimal value && decimal.Round(value, 2) != value;
+
+    private static async Task<Branch> FindBranchAsync(
+        IQueryable<Branch> branches, Guid businessId, Guid branchId, CancellationToken cancellationToken) =>
+        await branches.SingleOrDefaultAsync(branch => branch.Id == branchId && branch.BusinessId == businessId &&
+            branch.DeletedAt == null && branch.Business.DeletedAt == null, cancellationToken)
+        ?? throw new NotFoundException("Establecimiento no encontrado", "No existe un establecimiento con ese identificador.");
+
+    private static PosSettingsResponse ToPosSettingsResponse(Branch branch) => new()
+    {
+        BranchId = branch.Id,
+        DineInEnabled = branch.DineInEnabled,
+        UsesTables = branch.UsesTables,
+        TakeawayEnabled = branch.TakeawayEnabled,
+        DeliveryEnabled = branch.DeliveryEnabled,
+        PackagingChargeEnabled = branch.PackagingChargeEnabled,
+        PackagingChargeAmount = branch.PackagingChargeAmount,
+        PackagingChargeMode = branch.PackagingChargeMode,
+        DefaultDeliveryFee = branch.DefaultDeliveryFee,
+        AllowDeliveryFeeOverride = branch.AllowDeliveryFeeOverride,
+        Version = branch.Version
+    };
 
     private async Task ValidateLocationAsync(int? departmentId, int? municipalityId, CancellationToken cancellationToken)
     {

@@ -22,6 +22,251 @@ namespace MiPos.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("MiPos.Domain.Entities.Catalog.Category", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("varchar")
+                        .HasColumnName("code");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("varchar")
+                        .HasColumnName("description");
+
+                    b.Property<string>("ImagePath")
+                        .HasColumnType("varchar")
+                        .HasColumnName("image_path");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("varchar")
+                        .HasColumnName("name");
+
+                    b.Property<int>("SortOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("sort_order");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BusinessId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_categories_business_id_code");
+
+                    b.ToTable("categories", (string)null);
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.Catalog.ComboComponent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<Guid>("ComboId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("combo_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("quantity");
+
+                    b.Property<int>("SortOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("sort_order");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Id", "BusinessId")
+                        .IsUnique();
+
+                    b.HasIndex("BusinessId", "ComboId", "ProductId")
+                        .IsUnique();
+
+                    b.ToTable("combo_components", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_combo_components_quantity", "quantity > 0");
+                        });
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.Catalog.Product", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Barcode")
+                        .HasColumnType("varchar")
+                        .HasColumnName("barcode");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<Guid?>("CategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("category_id");
+
+                    b.Property<string>("Code")
+                        .HasColumnType("varchar")
+                        .HasColumnName("code");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("varchar")
+                        .HasColumnName("description");
+
+                    b.Property<string>("ImagePath")
+                        .HasColumnType("varchar")
+                        .HasColumnName("image_path");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsSellable")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_sellable");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("varchar")
+                        .HasColumnName("name");
+
+                    b.Property<decimal?>("Price")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("price");
+
+                    b.Property<int>("ProductTypeId")
+                        .HasColumnType("integer")
+                        .HasColumnName("product_type_id");
+
+                    b.Property<string>("Sku")
+                        .HasColumnType("varchar")
+                        .HasColumnName("sku");
+
+                    b.Property<string>("TaxCode")
+                        .HasColumnType("varchar")
+                        .HasColumnName("tax_code");
+
+                    b.Property<decimal?>("TaxRate")
+                        .HasPrecision(7, 4)
+                        .HasColumnType("numeric(7,4)")
+                        .HasColumnName("tax_rate");
+
+                    b.Property<bool>("TracksInventory")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("tracks_inventory");
+
+                    b.Property<int>("UnitOfMeasureId")
+                        .HasColumnType("integer")
+                        .HasColumnName("unit_of_measure_id");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BusinessId", "Barcode")
+                        .IsUnique()
+                        .HasDatabaseName("ux_products_business_id_barcode");
+
+                    b.HasIndex("BusinessId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_products_business_id_code");
+
+                    b.ToTable("products", (string)null);
+                });
+
             modelBuilder.Entity("MiPos.Domain.Entities.Identity.Permission", b =>
                 {
                     b.Property<Guid>("Id")
@@ -284,6 +529,29 @@ namespace MiPos.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("MiPos.Domain.Entities.Organization.Branch", b =>
                 {
+                    b.Property<bool>("AllowDeliveryFeeOverride")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("allow_delivery_fee_override");
+
+                    b.Property<decimal?>("DefaultDeliveryFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("default_delivery_fee");
+
+                    b.Property<bool>("DeliveryEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("delivery_enabled");
+
+                    b.Property<bool>("DineInEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("dine_in_enabled");
+
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
@@ -335,9 +603,33 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("operation_mode_id");
 
+                    b.Property<decimal?>("PackagingChargeAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("packaging_charge_amount");
+
+                    b.Property<bool>("PackagingChargeEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("packaging_charge_enabled");
+
+                    b.Property<string>("PackagingChargeMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("varchar")
+                        .HasDefaultValue("PER_TAKEAWAY_UNIT")
+                        .HasColumnName("packaging_charge_mode");
+
                     b.Property<string>("Phone")
                         .HasColumnType("varchar")
                         .HasColumnName("phone");
+
+                    b.Property<bool>("TakeawayEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("takeaway_enabled");
 
                     b.Property<string>("TimeZone")
                         .HasColumnType("varchar")
@@ -371,7 +663,10 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                     b.HasIndex("Id", "BusinessId")
                         .IsUnique();
 
-                    b.ToTable("branches", (string)null);
+                    b.ToTable("branches", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_branches_packaging_charge_mode", "packaging_charge_mode IN ('PER_ORDER', 'PER_TAKEAWAY_UNIT')");
+                        });
                 });
 
             modelBuilder.Entity("MiPos.Domain.Entities.Organization.Business", b =>
@@ -844,6 +1139,73 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                             Name = "Comanda de cocina",
                             SortOrder = 2
                         });
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.Catalog.Category", b =>
+                {
+                    b.HasOne("MiPos.Domain.Entities.Organization.Business", null)
+                        .WithMany()
+                        .HasForeignKey("BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_categories_business_id");
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.Catalog.ComboComponent", b =>
+                {
+                    b.HasOne("MiPos.Domain.Entities.Organization.Business", null)
+                        .WithMany()
+                        .HasForeignKey("BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_combo_components_business_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Catalog.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ComboId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_combo_components_combo_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Catalog.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_combo_components_product_id");
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.Catalog.Product", b =>
+                {
+                    b.HasOne("MiPos.Domain.Entities.Organization.Business", null)
+                        .WithMany()
+                        .HasForeignKey("BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_products_business_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Typologies.Typology", null)
+                        .WithMany()
+                        .HasForeignKey("ProductTypeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_products_product_type_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Typologies.Typology", null)
+                        .WithMany()
+                        .HasForeignKey("UnitOfMeasureId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_products_unit_of_measure_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Catalog.Category", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_products_category_id");
                 });
 
             modelBuilder.Entity("MiPos.Domain.Entities.Identity.Role", b =>

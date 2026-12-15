@@ -1,0 +1,279 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using MiPos.Api.Responses;
+using MiPos.Application.Catalog.Requests;
+using MiPos.Application.Catalog.Responses;
+using MiPos.Application.Common.Responses;
+using MiPos.Domain.Constants.Identity;
+using MiPos.Domain.Entities.Organization;
+using MiPos.Domain.Enums.Typologies;
+using MiPos.Infrastructure.Persistence;
+using Npgsql;
+
+namespace MiPos.IntegrationTests;
+
+public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFactory>
+{
+    private const string ConnectionVariable = "MIPOS_PRODUCTS_TEST_CONNECTION";
+    private const string ProductsPath = "/api/v1/products";
+
+    [Fact]
+    public async Task ProductsRequireAuthenticationAndValidPagination()
+    {
+        using var anonymous = factory.CreateClient();
+        using var unauthorized = await anonymous.GetAsync(ProductsPath);
+        await ErrorHandlingTests.AssertApiError(unauthorized, 401);
+
+        using var client = MiPosApiFactory.CreateAuthenticatedClient(factory);
+        using var invalidPage = await client.GetAsync($"{ProductsPath}?page=0&pageSize=101");
+        await ErrorHandlingTests.AssertApiError(invalidPage, 400);
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/v1/products")]
+    [InlineData("PUT", "/api/v1/products/00000000-0000-0000-0000-000000000001")]
+    [InlineData("POST", "/api/v1/combos")]
+    [InlineData("PUT", "/api/v1/combos/00000000-0000-0000-0000-000000000001")]
+    public async Task CatalogWritesRequireCatalogAccess(string method, string path)
+    {
+        using var client = MiPosApiFactory.CreateAuthenticatedClient(factory);
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        using var response = await client.SendAsync(request);
+        await ErrorHandlingTests.AssertApiError(response, 403);
+    }
+
+    [PostgresFact]
+    public async Task ProductCatalogStoresPricesAndIsolatesBusinesses()
+    {
+        var connection = Environment.GetEnvironmentVariable(ConnectionVariable)!;
+        Assert.StartsWith("mipos_test_", new NpgsqlConnectionStringBuilder(connection).Database);
+        var options = new DbContextOptionsBuilder<MiPosDbContext>().UseNpgsql(connection).Options;
+        await using var dbContext = new MiPosDbContext(options);
+        await dbContext.Database.MigrateAsync();
+        var business = NewBusiness("Café");
+        var otherBusiness = NewBusiness("Otro café");
+        dbContext.Businesses.AddRange(business, otherBusiness);
+        await dbContext.SaveChangesAsync();
+
+        using var api = factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:DefaultConnection"] = connection })));
+        using var client = api.CreateClient();
+        MiPosApiFactory.Authorize(api, client, business.Id, PermissionCodes.CatalogAccess);
+        using var otherClient = api.CreateClient();
+        MiPosApiFactory.Authorize(api, otherClient, otherBusiness.Id, PermissionCodes.CatalogAccess);
+        using var categoryCreated = await client.PostAsJsonAsync("/api/v1/categories", new { code = "BEBIDAS", name = "Bebidas" });
+        var category = await ReadAsync<CategoryResponse>(categoryCreated, HttpStatusCode.Created);
+
+        var invalid = NewProduct(category.Id, "Producto inválido");
+        invalid.UnitOfMeasureId = (int)ProductType.Product;
+        using var wrongGroup = await client.PostAsJsonAsync(ProductsPath, invalid);
+        await ErrorHandlingTests.AssertApiError(wrongGroup, 422);
+
+        invalid.UnitOfMeasureId = (int)UnitOfMeasure.Unit;
+        invalid.ProductTypeId = (int)ProductType.Combo;
+        using var unsupportedType = await client.PostAsJsonAsync(ProductsPath, invalid);
+        await ErrorHandlingTests.AssertApiError(unsupportedType, 422);
+
+        invalid.ProductTypeId = (int)ProductType.Product;
+        invalid.Price = 0.00001m;
+        using var invalidPrice = await client.PostAsJsonAsync(ProductsPath, invalid);
+        await ErrorHandlingTests.AssertApiError(invalidPrice, 422);
+
+        using var foreignCategory = await otherClient.PostAsJsonAsync(ProductsPath, NewProduct(category.Id, "Café"));
+        await ErrorHandlingTests.AssertApiError(foreignCategory, 422);
+        Assert.False(await dbContext.Products.AnyAsync());
+
+        using var created = await client.PostAsJsonAsync(ProductsPath, new
+        {
+            name = " Café ",
+            categoryId = category.Id,
+            unitOfMeasureId = (int)UnitOfMeasure.Unit,
+            barcode = "00123",
+            price = 5000m
+        });
+        var coffee = await ReadAsync<ProductResponse>(created, HttpStatusCode.Created);
+        using var secondCreated = await client.PostAsJsonAsync(ProductsPath, NewProduct(category.Id, "Té"));
+        var tea = await ReadAsync<ProductResponse>(secondCreated, HttpStatusCode.Created);
+
+        Assert.Equal("Café", coffee.Name);
+        Assert.Equal((int)ProductType.Product, coffee.ProductTypeId);
+        Assert.Equal("00123", coffee.Barcode);
+        Assert.Equal(5000m, coffee.Price);
+        Assert.Equal("COP", coffee.CurrencyCode);
+        Assert.Equal(category.Id, coffee.CategoryId);
+        Assert.NotEqual(coffee.Id, tea.Id);
+        Assert.Equal(5000m, await dbContext.Products.Where(product => product.Id == coffee.Id)
+            .Select(product => product.Price).SingleAsync());
+
+        using var duplicateBarcode = await client.PostAsJsonAsync(ProductsPath, NewProduct(category.Id, "Zumo", "00123"));
+        await ErrorHandlingTests.AssertApiError(duplicateBarcode, 409);
+
+        var detailsPath = $"{ProductsPath}/{coffee.Id}";
+        using var detail = await client.GetAsync(detailsPath);
+        Assert.Equal(coffee.Id, (await ReadAsync<ProductResponse>(detail, HttpStatusCode.OK)).Id);
+        var barcodePath = $"{ProductsPath}/by-barcode";
+        using var byBarcode = await client.GetAsync($"{barcodePath}?barcode=00123");
+        Assert.Equal(coffee.Id, (await ReadAsync<ProductResponse>(byBarcode, HttpStatusCode.OK)).Id);
+        using var differentBarcode = await client.GetAsync($"{barcodePath}?barcode=123");
+        await ErrorHandlingTests.AssertApiError(differentBarcode, 404);
+        using var foreignBarcode = await otherClient.GetAsync($"{barcodePath}?barcode=00123");
+        await ErrorHandlingTests.AssertApiError(foreignBarcode, 404);
+        using var missingBarcode = await client.GetAsync(barcodePath);
+        await ErrorHandlingTests.AssertApiError(missingBarcode, 400);
+        using var filtered = await client.GetAsync($"{ProductsPath}?search=caf&categoryId={category.Id}&isActive=true&pageSize=1");
+        var page = await ReadAsync<PagedResponse<ProductResponse>>(filtered, HttpStatusCode.OK);
+        Assert.Equal(1, page.TotalCount);
+        Assert.Equal(coffee.Id, Assert.Single(page.Items).Id);
+
+        using var update = await client.PutAsJsonAsync(detailsPath, new UpdateProductRequest
+        {
+            Name = "Café americano",
+            Barcode = coffee.Barcode,
+            CategoryId = category.Id,
+            ProductTypeId = (int)ProductType.Product,
+            UnitOfMeasureId = (int)UnitOfMeasure.Unit,
+            Price = 5500m,
+            IsActive = false
+        });
+        var inactive = await ReadAsync<ProductResponse>(update, HttpStatusCode.OK);
+        Assert.Equal(5500m, inactive.Price);
+        Assert.False(inactive.IsActive);
+        Assert.Equal(5500m, await dbContext.Products.Where(product => product.Id == coffee.Id)
+            .Select(product => product.Price).SingleAsync());
+
+        using var otherDetail = await otherClient.GetAsync(detailsPath);
+        await ErrorHandlingTests.AssertApiError(otherDetail, 404);
+        using var otherList = await otherClient.GetAsync(ProductsPath);
+        Assert.Empty((await ReadAsync<PagedResponse<ProductResponse>>(otherList, HttpStatusCode.OK)).Items);
+
+        using var supplyCreated = await otherClient.PostAsJsonAsync(ProductsPath, new CreateProductRequest
+        {
+            Name = "Café en grano",
+            ProductTypeId = (int)ProductType.Product,
+            UnitOfMeasureId = (int)UnitOfMeasure.Kg,
+            IsSellable = false
+        });
+        var supply = await ReadAsync<ProductResponse>(supplyCreated, HttpStatusCode.Created);
+        Assert.Null(supply.CategoryId);
+        Assert.Null(supply.Price);
+        Assert.False(supply.IsSellable);
+
+        const string combosPath = "/api/v1/combos";
+        var comboRequest = new CreateComboRequest
+        {
+            Name = "Dúo de bebidas",
+            CategoryId = category.Id,
+            Price = 9000m,
+            Components = [new() { ProductId = tea.Id, Quantity = 1 }, new() { ProductId = coffee.Id, Quantity = 2 }]
+        };
+        using var createdCombo = await client.PostAsJsonAsync(combosPath, comboRequest);
+        var combo = await ReadAsync<ComboResponse>(createdCombo, HttpStatusCode.Created);
+        Assert.Equal((int)ProductType.Combo, combo.Product.ProductTypeId);
+        Assert.Equal(9000m, combo.Product.Price);
+        Assert.Collection(combo.Components,
+            item => Assert.Equal((tea.Id, 1m), (item.ProductId, item.Quantity)),
+            item => Assert.Equal((coffee.Id, 2m), (item.ProductId, item.Quantity)));
+        Assert.NotNull(createdCombo.Headers.Location);
+        Assert.Equal($"{combosPath}/{combo.Product.Id}", createdCombo.Headers.Location.AbsolutePath);
+
+        using var comboList = await client.GetAsync($"{combosPath}?isActive=true&pageSize=1");
+        var comboPage = await ReadAsync<PagedResponse<ProductResponse>>(comboList, HttpStatusCode.OK);
+        Assert.Equal(1, comboPage.TotalCount);
+        Assert.Equal(combo.Product.Id, Assert.Single(comboPage.Items).Id);
+        using var foreignComboList = await otherClient.GetAsync(combosPath);
+        Assert.Empty((await ReadAsync<PagedResponse<ProductResponse>>(foreignComboList, HttpStatusCode.OK)).Items);
+
+        using var comboDetail = await client.GetAsync(createdCombo.Headers.Location);
+        Assert.Equal(2, (await ReadAsync<ComboResponse>(comboDetail, HttpStatusCode.OK)).Components.Count);
+        using var otherComboDetail = await otherClient.GetAsync(createdCombo.Headers.Location);
+        await ErrorHandlingTests.AssertApiError(otherComboDetail, 404);
+
+        comboRequest.Components = [new() { ProductId = coffee.Id, Quantity = 0 }];
+        using var invalidQuantity = await client.PostAsJsonAsync(combosPath, comboRequest);
+        await ErrorHandlingTests.AssertApiError(invalidQuantity, 422);
+        comboRequest.Components = [new() { ProductId = coffee.Id, Quantity = 1 }, new() { ProductId = coffee.Id, Quantity = 2 }];
+        using var duplicateComponent = await client.PostAsJsonAsync(combosPath, comboRequest);
+        await ErrorHandlingTests.AssertApiError(duplicateComponent, 422);
+        comboRequest.Components = [new() { ProductId = supply.Id, Quantity = 1 }];
+        using var foreignComponent = await client.PostAsJsonAsync(combosPath, comboRequest);
+        await ErrorHandlingTests.AssertApiError(foreignComponent, 422);
+        comboRequest.Components = [new() { ProductId = combo.Product.Id, Quantity = 1 }];
+        using var nestedCombo = await client.PostAsJsonAsync(combosPath, comboRequest);
+        await ErrorHandlingTests.AssertApiError(nestedCombo, 422);
+        Assert.Equal(1, await dbContext.Products.CountAsync(product =>
+            product.BusinessId == business.Id && product.ProductTypeId == (int)ProductType.Combo));
+
+        var comboPath = $"{combosPath}/{combo.Product.Id}";
+        var comboUpdate = new UpdateComboRequest
+        {
+            Name = combo.Product.Name,
+            CategoryId = category.Id,
+            Price = 10000m,
+            IsActive = false,
+            Components = [new() { ProductId = coffee.Id, Quantity = 3 }]
+        };
+        using var foreignUpdate = await otherClient.PutAsJsonAsync(comboPath, comboUpdate);
+        await ErrorHandlingTests.AssertApiError(foreignUpdate, 404);
+        using var disabledCombo = await client.PutAsJsonAsync(comboPath, comboUpdate);
+        var changedCombo = await ReadAsync<ComboResponse>(disabledCombo, HttpStatusCode.OK);
+        Assert.False(changedCombo.Product.IsActive);
+        Assert.Equal(10000m, changedCombo.Product.Price);
+        var remainingComponent = Assert.Single(changedCombo.Components);
+        Assert.Equal((coffee.Id, 3m), (remainingComponent.ProductId, remainingComponent.Quantity));
+
+        comboUpdate.Components.Add(new() { ProductId = combo.Product.Id, Quantity = 1 });
+        using var invalidComboUpdate = await client.PutAsJsonAsync(comboPath, comboUpdate);
+        await ErrorHandlingTests.AssertApiError(invalidComboUpdate, 422);
+        using var persistedCombo = await client.GetAsync(comboPath);
+        Assert.Equal(coffee.Id, Assert.Single(
+            (await ReadAsync<ComboResponse>(persistedCombo, HttpStatusCode.OK)).Components).ProductId);
+
+        comboUpdate.Components = [new() { ProductId = tea.Id, Quantity = 2 }, new() { ProductId = coffee.Id, Quantity = 1 }];
+        comboUpdate.IsActive = true;
+        using var reactivatedCombo = await client.PutAsJsonAsync(comboPath, comboUpdate);
+        var activeCombo = await ReadAsync<ComboResponse>(reactivatedCombo, HttpStatusCode.OK);
+        Assert.True(activeCombo.Product.IsActive);
+        Assert.Equal(new[] { tea.Id, coffee.Id }, activeCombo.Components.Select(item => item.ProductId));
+    }
+
+    private static CreateProductRequest NewProduct(Guid categoryId, string name, string? barcode = null) => new()
+    {
+        Name = name,
+        CategoryId = categoryId,
+        ProductTypeId = (int)ProductType.Product,
+        UnitOfMeasureId = (int)UnitOfMeasure.Unit,
+        Barcode = barcode,
+        Price = 5000m
+    };
+
+    private static Business NewBusiness(string name) => new()
+    {
+        Id = Guid.NewGuid(),
+        Name = name,
+        CountryCode = "CO",
+        CurrencyCode = "COP",
+        TimeZone = "America/Bogota"
+    };
+
+    private static async Task<T> ReadAsync<T>(HttpResponseMessage response, HttpStatusCode status)
+    {
+        Assert.Equal(status, response.StatusCode);
+        var payload = await response.Content.ReadFromJsonAsync<ApiResponse<T>>();
+        Assert.Null(payload!.Error);
+        return Assert.IsType<T>(payload.Data);
+    }
+
+    private sealed class PostgresFactAttribute : FactAttribute
+    {
+        public PostgresFactAttribute()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ConnectionVariable)))
+            {
+                Skip = $"Set {ConnectionVariable} to a disposable empty mipos_test_ database.";
+            }
+        }
+    }
+}

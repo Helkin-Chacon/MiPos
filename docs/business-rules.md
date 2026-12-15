@@ -193,12 +193,8 @@ Categories are configurable by each business.
 
 ### Prices
 
-Products may have prices associated with price lists.
-
-The initial MVP uses a default price list.
-
-The database supports multiple price lists, but advanced price
-list management is not initially required.
+Each sellable product has one current sale price in the business currency.
+Non-sellable products may omit the price.
 
 The price assigned to an order item is preserved when the item
 is added to the order.
@@ -241,7 +237,8 @@ The system supports three initial order types:
 - TAKEAWAY
 - DELIVERY
 
-Each business may enable or disable the available order types.
+Each branch may enable or disable the available order types. All three
+are enabled by default at branch registration.
 
 ### Dine In
 
@@ -522,6 +519,10 @@ cash register session for reporting purposes.
 A closed session cannot receive new normal operations.
 
 ## 14. Additional Charges
+
+Each branch starts with packaging charges disabled and the pricing mode
+set to per takeaway unit. Packaging amount and default delivery fee
+start unset. Delivery fees can be adjusted per order by default.
 
 The database supports configurable additional charges.
 
@@ -806,7 +807,6 @@ initial architecture.
 
 - Categories
 - Products
-- Default price list
 - Combos
 
 ### Priority 3 - Restaurant Operations

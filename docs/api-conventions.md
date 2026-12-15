@@ -316,6 +316,56 @@ Successful updates return `data: true`. A duplicate username returns 409
 and an incorrect current password returns 422. Existing JWTs remain valid until
 their original expiration after a password change.
 
+### Product prices
+
+`POST /api/v1/products` and `PUT /api/v1/products/{productId}` accept the
+product's current sale price in the `price` field. The price is expressed
+in the business currency.
+
+Sellable products require a category and a positive price with up to four
+decimal places. A category must belong to the authenticated business and
+be active when first assigned to a product. A non-sellable product may
+omit both category and price. An active unit of measure is required.
+When `productTypeId` is omitted or null, POST uses Product (12) and PUT
+keeps the current type. Explicit values must be active Product or Service
+typologies.
+
+The PUT includes the full editable product, with `isActive` used to
+activate or deactivate it. Use `null` to clear optional values. Barcodes
+are strings that retain leading zeroes and are unique per business when
+provided. The list supports `search` by name and the `categoryId` and
+`isActive` filters.
+Results are ordered by name and then identifier.
+
+Use `GET /api/v1/products/by-barcode?barcode=00123` to find a product by
+its exact barcode in the authenticated business. The barcode is required
+and accepts up to 100 characters. The endpoint returns 404 when the
+business has no matching product.
+
+### Fixed combos
+
+`GET /api/v1/combos` lists combo products for the authenticated business
+in `data.items`. It supports `search`, `categoryId`, `isActive`, `page`,
+and `pageSize`. Use the detail endpoint to retrieve the components.
+
+Use `POST /api/v1/combos` with `name`, `categoryId`, `price`, optional
+`description`, and a nonempty `components` list. Each component has a
+`productId` and a positive `quantity` with up to four decimal places.
+Component products must be distinct, belong to the authenticated business,
+and have a type other than Combo.
+
+The server creates the sellable Combo product and its components in one
+transaction. It uses the Unit typology and preserves the component order
+from the request. The response is 201 with `data.product` and
+`data.components`, and a Location pointing to `GET /api/v1/combos/{comboId}`.
+The GET returns the same shape. Use `data.product.id` as the combo identifier.
+
+`PUT /api/v1/combos/{comboId}` accepts the full combo and an explicit
+`isActive` boolean. The submitted components replace the previous
+composition and retain the submitted order. Use `isActive: false` to
+deactivate the combo or `isActive: true` to reactivate it. The response
+is 200 with the updated combo.
+
 ### Business contact and branch location
 
 Business and branch contracts identify each record by its UUID.
@@ -326,6 +376,12 @@ all three in one transaction and returns 201 with `businessId`, `branchId`,
 and `administratorId` in `data`. The server sets the business country to
 `CO`, currency to `COP`, and both time zones to `America/Bogota`. The
 business and its first branch start active.
+
+The first branch and any additional branches start with dine-in, takeaway
+and delivery enabled. Packaging charges start disabled with per-takeaway-unit
+pricing selected. The packaging amount and default delivery fee start unset,
+and delivery fee overrides are enabled. The registration still accepts
+`branch.usesTables`, which is stored on the first branch.
 
 Send the complete set of editable fields for each PUT. Both operations
 require a JWT from the owning business.
@@ -345,6 +401,42 @@ The typology catalog supports `groupId` and `parentId` together. Use group
 11 for departments and Bogotá D. C., or group 12 with the department's
 typology ID as `parentId` for its municipalities. The official DIVIPOLA
 codes are returned as strings and retain their leading zeros.
+
+### Branch POS settings
+
+Use `GET /api/v1/businesses/{businessId}/branches` to load the branches
+available to the authenticated business. The client can select the sole
+active branch automatically or show a selector when multiple active
+branches exist.
+
+`GET /api/v1/branches/{branchId}/pos-settings` (`GetPosSettings`)
+returns the settings for the selected branch. Send the complete settings
+and the version returned by GET to
+`PUT /api/v1/branches/{branchId}/pos-settings` (`UpdatePosSettings`).
+Both operations require an authenticated user and return 404 for a branch
+outside the authenticated business. A stale version returns 409.
+
+Both operations return 200 with the following settings in `data`.
+`branchId` is returned by the server and supplied in the PUT URL.
+
+```json
+{
+  "dineInEnabled": true,
+  "usesTables": false,
+  "takeawayEnabled": true,
+  "deliveryEnabled": true,
+  "packagingChargeEnabled": false,
+  "packagingChargeAmount": null,
+  "packagingChargeMode": "PER_TAKEAWAY_UNIT",
+  "defaultDeliveryFee": null,
+  "allowDeliveryFeeOverride": true,
+  "version": 1
+}
+```
+
+`packagingChargeMode` accepts `PER_ORDER` or `PER_TAKEAWAY_UNIT`.
+Amounts may be null or nonnegative with up to two decimal places.
+The PUT preserves the branch's contact, location, and other operational data.
 
 ### Business user administration
 
@@ -431,6 +523,19 @@ Interactive API documentation must be available in
 development environments.
 
 Production exposure must be explicitly configured.
+
+### OpenAPI operation identifiers
+
+Every new API endpoint must declare an explicit OpenAPI `operationId`.
+Use the endpoint method name in PascalCase as a string literal and keep it
+unique across the OpenAPI document. For controller actions, use
+`[EndpointName("GetBranchById")]`. For an API endpoint mapped directly in
+ASP.NET Core, use the equivalent `.WithName("GetBranchById")` metadata.
+
+Keep published identifiers stable through route changes and internal method
+renames. Change an existing identifier only for a documented reason. Bruno
+collection synchronization tools such as `bruno-openapi-sync` use it to match
+the same operation across updates.
 
 ## 15. Cancellation and Asynchronous Operations
 
