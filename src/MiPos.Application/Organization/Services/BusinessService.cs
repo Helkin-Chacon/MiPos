@@ -62,19 +62,24 @@ public class BusinessService(IMiPosDbContext dbContext,
             ?? throw new BusinessValidationException("Ubicación inicial no disponible",
                 "El catálogo debe incluir el departamento de Casanare y el municipio de Yopal.");
 
-        var branch = await branchService.CreateBranchAsync(business.Id, new CreateBranchRequest
+        var branchIds = new List<Guid>(request.Branches.Count);
+        foreach (var branchRequest in request.Branches)
         {
-            Name = request.Branch.Name,
-            DepartmentId = location.DepartmentId,
-            MunicipalityId = location.MunicipalityId,
-            Address = request.Branch.Address,
-            Phone = request.Branch.Phone,
-            OperationModeId = request.Branch.OperationModeId,
-            UsesTables = request.Branch.UsesTables,
-            InventoryEnabled = request.Branch.InventoryEnabled,
-            TimeZone = business.TimeZone,
-            IsActive = true
-        }, cancellationToken);
+            var branch = await branchService.CreateBranchAsync(business.Id, new CreateBranchRequest
+            {
+                Name = branchRequest.Name,
+                DepartmentId = location.DepartmentId,
+                MunicipalityId = location.MunicipalityId,
+                Address = branchRequest.Address,
+                Phone = branchRequest.Phone,
+                OperationModeId = branchRequest.OperationModeId,
+                UsesTables = branchRequest.UsesTables,
+                InventoryEnabled = branchRequest.InventoryEnabled,
+                TimeZone = business.TimeZone,
+                IsActive = true
+            }, cancellationToken);
+            branchIds.Add(branch.Id);
+        }
 
         var normalizedUsername = User.NormalizeUsername(request.Administrator.Username);
         if (await dbContext.Users.AnyAsync(user => user.NormalizedUsername == normalizedUsername, cancellationToken))
@@ -111,7 +116,8 @@ public class BusinessService(IMiPosDbContext dbContext,
         return new CreateBusinessResponse
         {
             BusinessId = business.Id,
-            BranchId = branch.Id,
+            BranchId = branchIds[0],
+            BranchIds = branchIds,
             AdministratorId = administrator.Id
         };
     }

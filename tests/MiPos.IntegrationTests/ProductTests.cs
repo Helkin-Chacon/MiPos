@@ -294,7 +294,7 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
             new CreateBusinessRequest
             {
                 Name = "Prueba de inventario",
-                Branch = new InitialBranchRequest { Name = "Centro", InventoryEnabled = true },
+                Branches = [new InitialBranchRequest { Name = "Centro", InventoryEnabled = true }],
                 Administrator = administrator
             }, CancellationToken.None);
 

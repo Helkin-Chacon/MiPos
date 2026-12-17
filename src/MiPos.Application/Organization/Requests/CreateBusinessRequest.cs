@@ -13,8 +13,8 @@ public class CreateBusinessRequest
     public string? LegalName { get; set; }
     public string? TaxIdentification { get; set; }
 
-    [Required]
-    public InitialBranchRequest Branch { get; set; } = null!;
+    [Required, MinLength(1)]
+    public List<InitialBranchRequest> Branches { get; set; } = [];
 
     [Required]
     public InitialAdministratorRequest Administrator { get; set; } = null!;

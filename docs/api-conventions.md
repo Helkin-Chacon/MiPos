@@ -414,18 +414,21 @@ is 200 with the updated combo.
 
 Business and branch contracts identify each record by its UUID.
 
-Initial registration sends the business details, `branch`, and
-`administrator` together to `POST /api/v1/businesses`. The endpoint creates
-all three in one transaction and returns 201 with `businessId`, `branchId`,
-and `administratorId` in `data`. The server sets the business country to
-`CO`, currency to `COP`, and both time zones to `America/Bogota`. The
-business and its first branch start active.
+Initial registration sends the business details, `branches` (at least one),
+and `administrator` together to `POST /api/v1/businesses`. The endpoint creates
+the business, every initial branch, and the administrator in one transaction
+and returns 201 with `businessId`, `branchId` (first branch), `branchIds` (all
+branches in request order), and `administratorId` in `data`. The server sets
+the business country to `CO`, currency to `COP`, and the time zones to
+`America/Bogota`. The business and all requested branches start active, use
+the default Yopal/Casanare location, and inherit the business time zone.
 
-The first branch and any additional branches start with dine-in, takeaway
-and delivery enabled. Packaging charges start disabled with per-takeaway-unit
-pricing selected. The packaging amount and default delivery fee start unset,
-and delivery fee overrides are enabled. The registration still accepts
-`branch.usesTables`, which is stored on the first branch.
+Every initial branch starts with dine-in, takeaway and delivery enabled.
+Packaging charges start disabled with per-takeaway-unit pricing selected. The
+packaging amount and default delivery fee start unset, and delivery fee
+overrides are enabled. The registration accepts `branches[i].usesTables` and
+`branches[i].inventoryEnabled`, stored on each branch. If any branch fails
+validation, the whole registration is rolled back.
 
 Send the complete set of editable fields for each PUT. Both operations
 require a JWT with `SUPERADMIN_NEEDED` from the active owner of the business.
