@@ -21,6 +21,8 @@ internal class GlobalExceptionHandler(
 
         var (status, title, message) = exception switch
         {
+            BadHttpRequestException { StatusCode: StatusCodes.Status400BadRequest } error =>
+                (StatusCodes.Status400BadRequest, "Solicitud inválida", error.Message),
             ForbiddenException error =>
                 (StatusCodes.Status403Forbidden, "Acceso denegado", error.Message),
             NotFoundException error =>

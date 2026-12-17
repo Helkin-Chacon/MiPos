@@ -1,0 +1,14 @@
+namespace MiPos.Api.Operations;
+
+public enum BranchHeader
+{
+    Omitted,
+    Optional,
+    Required
+}
+
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
+public class OperationHeadersAttribute(BranchHeader branch = BranchHeader.Omitted) : Attribute
+{
+    public BranchHeader Branch { get; } = branch;
+}

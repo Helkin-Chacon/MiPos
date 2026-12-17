@@ -1,60 +1,61 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MiPos.Api.Operations;
 using MiPos.Api.Responses;
-using MiPos.Application.Common.Interfaces;
+using MiPos.Application.Identity.Interfaces;
 using MiPos.Application.Organization.Interfaces;
 using MiPos.Application.Organization.Requests;
 using MiPos.Application.Organization.Responses;
+using MiPos.Domain.Constants.Identity;
 
 namespace MiPos.Api.Controllers;
 
 [ApiController]
 [Authorize]
 [Route("api/v1/branches")]
-public class BranchesController(IBranchService service, IRequestContext requestContext) : ControllerBase
+[OperationHeaders]
+public class BranchesController(IBranchService service, IUserService users, OperationContext operationContext) : ControllerBase
 {
-    [HttpGet("/api/v1/businesses/{businessId:guid}/branches")]
+    [HttpGet]
     [EndpointName("GetBranchesByBusinessId")]
-    public async Task<ActionResult<ApiResponse<List<BranchResponse>>>> GetBranchesByBusinessId(Guid businessId, CancellationToken cancellationToken)
+    [OperationHeaders(BranchHeader.Optional)]
+    public async Task<ActionResult<ApiResponse<List<BranchResponse>>>> GetBranchesByBusinessId(
+        CancellationToken cancellationToken)
     {
-        if (businessId != requestContext.BusinessId)
-        {
-            return NotFound();
-        }
-
-        var branches = await service.GetBranchesByBusinessIdAsync(businessId, cancellationToken);
+        var businessId = operationContext.RequireBusinessId();
+        var isSuperAdmin = await users.IsSuperAdminAsync(cancellationToken);
+        var branches = await service.GetBranchesByBusinessIdAsync(
+            businessId, isSuperAdmin ? null : operationContext.RequireBranchId(), cancellationToken);
         return Ok(new ApiResponse<List<BranchResponse>> { Data = branches });
     }
 
     [HttpGet("{branchId:guid}")]
     [EndpointName("GetBranchById")]
-    public async Task<ActionResult<ApiResponse<BranchResponse>>> GetBranchById(Guid branchId, CancellationToken cancellationToken)
+    public async Task<ActionResult<ApiResponse<BranchResponse>>> GetBranchById(
+        Guid branchId, CancellationToken cancellationToken)
     {
-        var branch = await service.GetBranchByIdAsync(requestContext.BusinessId, branchId, cancellationToken);
+        var branch = await service.GetBranchByIdAsync(operationContext.RequireBusinessId(), branchId, cancellationToken);
         return Ok(new ApiResponse<BranchResponse> { Data = branch });
     }
 
-    [HttpPost("/api/v1/businesses/{businessId:guid}/branches")]
+    [Authorize(Policy = PermissionCodes.SuperAdminNeeded)]
+    [HttpPost]
     [EndpointName("CreateBranch")]
     public async Task<ActionResult<ApiResponse<BranchResponse>>> CreateBranch(
-        Guid businessId, CreateBranchRequest request, CancellationToken cancellationToken)
+        CreateBranchRequest request, CancellationToken cancellationToken)
     {
-        if (businessId != requestContext.BusinessId)
-        {
-            return NotFound();
-        }
-
-        var branch = await service.CreateBranchAsync(businessId, request, cancellationToken);
+        var branch = await service.CreateBranchAsync(operationContext.RequireBusinessId(), request, cancellationToken);
         return CreatedAtAction(nameof(GetBranchById), new { branchId = branch.Id },
             new ApiResponse<BranchResponse> { Data = branch });
     }
 
+    [Authorize(Policy = PermissionCodes.SuperAdminNeeded)]
     [HttpPut("{branchId:guid}")]
     [EndpointName("UpdateBranch")]
     public async Task<ActionResult<ApiResponse<BranchResponse>>> UpdateBranch(
         Guid branchId, UpdateBranchRequest request, CancellationToken cancellationToken)
     {
-        var result = await service.UpdateBranchAsync(requestContext.BusinessId, branchId, request, cancellationToken);
+        var result = await service.UpdateBranchAsync(operationContext.RequireBusinessId(), branchId, request, cancellationToken);
         return Ok(new ApiResponse<BranchResponse> { Data = result });
     }
 }

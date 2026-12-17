@@ -1,33 +1,38 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MiPos.Api.Operations;
 using MiPos.Api.Responses;
-using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Organization.Interfaces;
 using MiPos.Application.Organization.Requests;
 using MiPos.Application.Organization.Responses;
+using MiPos.Domain.Constants.Identity;
 
 namespace MiPos.Api.Controllers;
 
 [ApiController]
 [Authorize]
-[Route("api/v1/branches/{branchId:guid}/pos-settings")]
-public class PosSettingsController(IBranchService service, IRequestContext requestContext) : ControllerBase
+[Route("api/v1/pos-settings")]
+[OperationHeaders(BranchHeader.Required)]
+public class PosSettingsController(IBranchService service, OperationContext operationContext) : ControllerBase
 {
     [HttpGet]
     [EndpointName("GetPosSettings")]
     public async Task<ActionResult<ApiResponse<PosSettingsResponse>>> GetPosSettings(
-        Guid branchId, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
-        var settings = await service.GetPosSettingsAsync(requestContext.BusinessId, branchId, cancellationToken);
+        var settings = await service.GetPosSettingsAsync(
+            operationContext.RequireBusinessId(), operationContext.RequireBranchId(), cancellationToken);
         return Ok(new ApiResponse<PosSettingsResponse> { Data = settings });
     }
 
+    [Authorize(Policy = PermissionCodes.SettingsAccess)]
     [HttpPut]
     [EndpointName("UpdatePosSettings")]
     public async Task<ActionResult<ApiResponse<PosSettingsResponse>>> UpdatePosSettings(
-        Guid branchId, UpdatePosSettingsRequest request, CancellationToken cancellationToken)
+        UpdatePosSettingsRequest request, CancellationToken cancellationToken)
     {
-        var settings = await service.UpdatePosSettingsAsync(requestContext.BusinessId, branchId, request, cancellationToken);
+        var settings = await service.UpdatePosSettingsAsync(
+            operationContext.RequireBusinessId(), operationContext.RequireBranchId(), request, cancellationToken);
         return Ok(new ApiResponse<PosSettingsResponse> { Data = settings });
     }
 }

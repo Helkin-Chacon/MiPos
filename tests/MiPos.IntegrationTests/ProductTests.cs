@@ -7,6 +7,7 @@ using MiPos.Api.Responses;
 using MiPos.Application.Catalog.Requests;
 using MiPos.Application.Catalog.Responses;
 using MiPos.Application.Common.Responses;
+using MiPos.Domain.Constants.Catalog;
 using MiPos.Domain.Constants.Identity;
 using MiPos.Domain.Entities.Organization;
 using MiPos.Domain.Enums.Typologies;
@@ -21,13 +22,22 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
     private const string ProductsPath = "/api/v1/products";
 
     [Fact]
-    public async Task ProductsRequireAuthenticationAndValidPagination()
+    public async Task ProductsRequireAuthenticationBusinessHeaderAndValidPagination()
     {
         using var anonymous = factory.CreateClient();
         using var unauthorized = await anonymous.GetAsync(ProductsPath);
         await ErrorHandlingTests.AssertApiError(unauthorized, 401);
 
         using var client = MiPosApiFactory.CreateAuthenticatedClient(factory);
+        using var missingBusiness = await client.GetAsync(ProductsPath);
+        await ErrorHandlingTests.AssertApiError(missingBusiness, 400);
+
+        using var invalidBusinessRequest = new HttpRequestMessage(HttpMethod.Get, ProductsPath);
+        invalidBusinessRequest.Headers.Add("X-Business-Id", "invalid");
+        using var invalidBusiness = await client.SendAsync(invalidBusinessRequest);
+        await ErrorHandlingTests.AssertApiError(invalidBusiness, 400);
+
+        MiPosApiFactory.SetScopeHeader(client, "X-Business-Id", Guid.NewGuid());
         using var invalidPage = await client.GetAsync($"{ProductsPath}?page=0&pageSize=101");
         await ErrorHandlingTests.AssertApiError(invalidPage, 400);
     }
@@ -46,7 +56,7 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
     }
 
     [PostgresFact]
-    public async Task ProductCatalogStoresPricesAndIsolatesBusinesses()
+    public async Task ProductCatalogStoresPricesInTheBusinessSelectedByTheHeader()
     {
         var connection = Environment.GetEnvironmentVariable(ConnectionVariable)!;
         Assert.StartsWith("mipos_test_", new NpgsqlConnectionStringBuilder(connection).Database);
@@ -62,8 +72,13 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
             config.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:DefaultConnection"] = connection })));
         using var client = api.CreateClient();
         MiPosApiFactory.Authorize(api, client, business.Id, PermissionCodes.CatalogAccess);
+        MiPosApiFactory.SetScopeHeader(client, "X-Business-Id", business.Id);
         using var otherClient = api.CreateClient();
         MiPosApiFactory.Authorize(api, otherClient, otherBusiness.Id, PermissionCodes.CatalogAccess);
+        MiPosApiFactory.SetScopeHeader(otherClient, "X-Business-Id", otherBusiness.Id);
+        using var retiredComboType = await client.GetAsync("/api/v1/typologies/14");
+        await ErrorHandlingTests.AssertApiError(retiredComboType, 404);
+
         using var categoryCreated = await client.PostAsJsonAsync("/api/v1/categories", new { code = "BEBIDAS", name = "Bebidas" });
         var category = await ReadAsync<CategoryResponse>(categoryCreated, HttpStatusCode.Created);
 
@@ -73,7 +88,7 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
         await ErrorHandlingTests.AssertApiError(wrongGroup, 422);
 
         invalid.UnitOfMeasureId = (int)UnitOfMeasure.Unit;
-        invalid.ProductTypeId = (int)ProductType.Combo;
+        invalid.ProductTypeId = 14;
         using var unsupportedType = await client.PostAsJsonAsync(ProductsPath, invalid);
         await ErrorHandlingTests.AssertApiError(unsupportedType, 422);
 
@@ -121,6 +136,11 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
         await ErrorHandlingTests.AssertApiError(differentBarcode, 404);
         using var foreignBarcode = await otherClient.GetAsync($"{barcodePath}?barcode=00123");
         await ErrorHandlingTests.AssertApiError(foreignBarcode, 404);
+
+        MiPosApiFactory.SetScopeHeader(otherClient, "X-Business-Id", business.Id);
+        using var headerSelectedBarcode = await otherClient.GetAsync($"{barcodePath}?barcode=00123");
+        Assert.Equal(coffee.Id, (await ReadAsync<ProductResponse>(headerSelectedBarcode, HttpStatusCode.OK)).Id);
+        MiPosApiFactory.SetScopeHeader(otherClient, "X-Business-Id", otherBusiness.Id);
         using var missingBarcode = await client.GetAsync(barcodePath);
         await ErrorHandlingTests.AssertApiError(missingBarcode, 400);
         using var filtered = await client.GetAsync($"{ProductsPath}?search=caf&categoryId={category.Id}&isActive=true&pageSize=1");
@@ -165,13 +185,24 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
         var comboRequest = new CreateComboRequest
         {
             Name = "Dúo de bebidas",
-            CategoryId = category.Id,
             Price = 9000m,
             Components = [new() { ProductId = tea.Id, Quantity = 1 }, new() { ProductId = coffee.Id, Quantity = 2 }]
         };
         using var createdCombo = await client.PostAsJsonAsync(combosPath, comboRequest);
         var combo = await ReadAsync<ComboResponse>(createdCombo, HttpStatusCode.Created);
-        Assert.Equal((int)ProductType.Combo, combo.Product.ProductTypeId);
+        Assert.Equal((int)ProductType.Product, combo.Product.ProductTypeId);
+        var comboCategory = await dbContext.Categories.AsNoTracking().SingleAsync(item =>
+            item.BusinessId == business.Id && item.Code == CategoryCodes.Combos);
+        Assert.Equal("Combos", comboCategory.Name);
+        Assert.Equal(comboCategory.Id, combo.Product.CategoryId);
+
+        using var regularProductInCombos = await client.PostAsJsonAsync(ProductsPath,
+            NewProduct(comboCategory.Id, "Producto sin componentes"));
+        await ErrorHandlingTests.AssertApiError(regularProductInCombos, 422);
+
+        using var reservedCategoryUpdate = await client.PutAsJsonAsync($"/api/v1/categories/{comboCategory.Id}",
+            new { code = "OTROS", name = "Otros", sortOrder = 0, isActive = true });
+        await ErrorHandlingTests.AssertApiError(reservedCategoryUpdate, 422);
         Assert.Equal(9000m, combo.Product.Price);
         Assert.Collection(combo.Components,
             item => Assert.Equal((tea.Id, 1m), (item.ProductId, item.Quantity)),
@@ -204,13 +235,12 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
         using var nestedCombo = await client.PostAsJsonAsync(combosPath, comboRequest);
         await ErrorHandlingTests.AssertApiError(nestedCombo, 422);
         Assert.Equal(1, await dbContext.Products.CountAsync(product =>
-            product.BusinessId == business.Id && product.ProductTypeId == (int)ProductType.Combo));
+            product.BusinessId == business.Id && product.CategoryId == comboCategory.Id));
 
         var comboPath = $"{combosPath}/{combo.Product.Id}";
         var comboUpdate = new UpdateComboRequest
         {
             Name = combo.Product.Name,
-            CategoryId = category.Id,
             Price = 10000m,
             IsActive = false,
             Components = [new() { ProductId = coffee.Id, Quantity = 3 }]
@@ -221,6 +251,7 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
         var changedCombo = await ReadAsync<ComboResponse>(disabledCombo, HttpStatusCode.OK);
         Assert.False(changedCombo.Product.IsActive);
         Assert.Equal(10000m, changedCombo.Product.Price);
+        Assert.Equal(comboCategory.Id, changedCombo.Product.CategoryId);
         var remainingComponent = Assert.Single(changedCombo.Components);
         Assert.Equal((coffee.Id, 3m), (remainingComponent.ProductId, remainingComponent.Quantity));
 

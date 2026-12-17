@@ -12,6 +12,7 @@ using MiPos.Api.Responses;
 using MiPos.Application.Organization.Requests;
 using MiPos.Application.Organization.Responses;
 using MiPos.Application.Typologies.Responses;
+using MiPos.Domain.Constants.Catalog;
 using MiPos.Domain.Constants.Identity;
 using MiPos.Domain.Entities.Identity;
 using MiPos.Domain.Entities.Organization;
@@ -54,8 +55,6 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         using var invalidEmailResponse = await client.PostAsJsonAsync(BusinessesPath, invalidEmail);
         await ErrorHandlingTests.AssertApiError(invalidEmailResponse, 400);
 
-        using var missingName = await client.PostAsJsonAsync($"{BusinessesPath}/{Guid.NewGuid()}/branches", new { });
-        await ErrorHandlingTests.AssertApiError(missingName, 400);
     }
 
     [Theory]
@@ -135,7 +134,7 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         request.Branch.OperationModeId = (int)OperationMode.CashRegisterAndWaiters;
         request.Branch.UsesTables = true;
         request.Branch.InventoryEnabled = true;
-        var (registration, business) = await RegisterBusinessAsync(client, request, api);
+        var (registration, business) = await RegisterBusinessAsync(client, request);
         var firstBranch = await setup.Branches.AsNoTracking().SingleAsync(item => item.Id == registration.BranchId);
         Assert.Equal(business.Id, firstBranch.BusinessId);
         Assert.Equal(request.Branch.Name, firstBranch.Name);
@@ -149,6 +148,10 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         Assert.True(firstBranch.UsesTables);
         Assert.True(firstBranch.InventoryEnabled);
         AssertDefaultPosSettings(firstBranch);
+        var comboCategory = await setup.Categories.AsNoTracking().SingleAsync(category =>
+            category.BusinessId == business.Id && category.Code == CategoryCodes.Combos);
+        Assert.Equal("Combos", comboCategory.Name);
+        Assert.True(comboCategory.IsActive);
 
         var administrator = await setup.Users.SingleAsync(user => user.Id == registration.AdministratorId);
         Assert.Equal(business.Id, administrator.BusinessId);
@@ -201,20 +204,23 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         Assert.Equal(assignmentsBeforeFailure, await setup.RolePermissions.CountAsync());
         Assert.Equal(1, await setup.Users.CountAsync());
 
-        var (_, inactive) = await RegisterBusinessAsync(client, NewBusiness(suffix: "inactive"), api);
+        var (_, inactive) = await RegisterBusinessAsync(client, NewBusiness(suffix: "inactive"));
         using var deactivate = await client.PutAsJsonAsync($"{BusinessesPath}/{inactive.Id}", new UpdateBusinessRequest
         {
             Name = inactive.Name,
             IsActive = false
         });
         Assert.False((await ReadAsync<BusinessResponse>(deactivate, HttpStatusCode.OK)).IsActive);
-        using var inactiveBranch = await client.PostAsJsonAsync($"{BusinessesPath}/{inactive.Id}/branches", NewBranch());
+        using var inactiveBranch = await client.PostAsJsonAsync("/api/v1/branches", NewBranch());
         await ErrorHandlingTests.AssertApiError(inactiveBranch, 409);
-        using var missingBusiness = await client.PostAsJsonAsync($"{BusinessesPath}/{Guid.NewGuid()}/branches", NewBranch());
+        MiPosApiFactory.SetScopeHeader(client, "X-Business-Id", Guid.NewGuid());
+        using var missingBusiness = await client.PostAsJsonAsync("/api/v1/branches", NewBranch());
         await ErrorHandlingTests.AssertApiError(missingBusiness, 404);
 
-        MiPosApiFactory.Authorize(api, client, business.Id);
-        var branchesPath = $"{BusinessesPath}/{business.Id}/branches";
+        await UserAdministrationTests.AuthorizeAsync(client, request.Administrator.Username, request.Administrator.Password);
+        var branchesPath = "/api/v1/branches";
+        using var missingBranchName = await client.PostAsJsonAsync(branchesPath, new { });
+        await ErrorHandlingTests.AssertApiError(missingBranchName, 400);
         const string branchDetailsPath = "/api/v1/branches";
         var branch = await CreateAsync<BranchResponse>(client, branchesPath, NewBranch(), branchDetailsPath);
         Assert.Equal(business.Id, branch.BusinessId);
@@ -234,18 +240,22 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
             NewBranch(operationModeId: (int)OperationMode.CashRegisterAndWaiters));
         await ErrorHandlingTests.AssertApiError(inactiveMode, 422);
 
-        var (_, other) = await RegisterBusinessAsync(client, NewBusiness(suffix: "other"), api);
+        var (_, other) = await RegisterBusinessAsync(client, NewBusiness(suffix: "other"));
         var duplicateAtDatabase = await Assert.ThrowsAsync<PostgresException>(() =>
             setup.Users.Where(user => user.BusinessId == other.Id).ExecuteUpdateAsync(setters =>
                 setters.SetProperty(user => user.NormalizedUsername, administrator.NormalizedUsername)));
         Assert.Equal(PostgresErrorCodes.UniqueViolation, duplicateAtDatabase.SqlState);
 
-        var explicitTimeZone = await CreateAsync<BranchResponse>(client, $"{BusinessesPath}/{other.Id}/branches",
+        var explicitTimeZone = await CreateAsync<BranchResponse>(client, "/api/v1/branches",
             NewBranch(timeZone: "UTC"), branchDetailsPath);
         Assert.Equal("UTC", explicitTimeZone.TimeZone);
-        MiPosApiFactory.Authorize(api, client, business.Id);
+        await UserAdministrationTests.AuthorizeAsync(client, request.Administrator.Username, request.Administrator.Password);
         using var foreignBranch = await client.GetAsync($"{branchDetailsPath}/{explicitTimeZone.Id}");
         await ErrorHandlingTests.AssertApiError(foreignBranch, 404);
+        MiPosApiFactory.SetScopeHeader(client, "X-Business-Id", other.Id);
+        using var headerSelectedBranch = await client.GetAsync($"{branchDetailsPath}/{explicitTimeZone.Id}");
+        Assert.Equal(explicitTimeZone.Id, (await ReadAsync<BranchResponse>(headerSelectedBranch, HttpStatusCode.OK)).Id);
+        MiPosApiFactory.SetScopeHeader(client, "X-Business-Id", business.Id);
         var branches = await client.GetFromJsonAsync<ApiResponse<List<BranchResponse>>>(branchesPath);
         Assert.Equal(new[] { branch.Id, firstBranch.Id }.Order(), branches!.Data!.Select(item => item.Id).Order());
 
@@ -264,12 +274,17 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         Guid branchId, Guid foreignBranchId)
     {
         var branchPath = $"/api/v1/branches/{branchId}";
-        var path = $"{branchPath}/pos-settings";
+        const string path = "/api/v1/pos-settings";
         using var anonymousClient = api.CreateClient();
         using var unauthorized = await anonymousClient.GetAsync(path);
         await ErrorHandlingTests.AssertApiError(unauthorized, 401);
 
-        using var foreign = await client.GetAsync($"/api/v1/branches/{foreignBranchId}/pos-settings");
+        using var missingBranchHeader = await client.GetAsync(path);
+        await ErrorHandlingTests.AssertApiError(missingBranchHeader, 400);
+
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", foreignBranchId);
+        using var foreign = await client.GetAsync(path);
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", branchId);
         await ErrorHandlingTests.AssertApiError(foreign, 404);
 
         using var read = await client.GetAsync(path);
@@ -376,7 +391,7 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         Assert.Contains(filtered!.Data!, item => item.Id == medellin.Id);
         Assert.All(filtered.Data!, item => Assert.Equal(antioquia.Id, item.ParentId));
 
-        var branchPath = $"{BusinessesPath}/{business.Id}/branches";
+        var branchPath = "/api/v1/branches";
         var updatePath = $"/api/v1/branches/{branch.Id}";
         var branchRequest = new UpdateBranchRequest
         {
@@ -494,13 +509,13 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         };
 
     private static async Task<(CreateBusinessResponse Registration, BusinessResponse Business)> RegisterBusinessAsync(
-        HttpClient client, CreateBusinessRequest request, WebApplicationFactory<Program> api)
+        HttpClient client, CreateBusinessRequest request)
     {
         using var response = await client.PostAsJsonAsync(BusinessesPath, request);
         var registration = await ReadAsync<CreateBusinessResponse>(response, HttpStatusCode.Created);
         Assert.NotNull(response.Headers.Location);
         Assert.Equal($"{BusinessesPath}/{registration.BusinessId}", response.Headers.Location.AbsolutePath);
-        MiPosApiFactory.Authorize(api, client, registration.BusinessId);
+        await UserAdministrationTests.AuthorizeAsync(client, request.Administrator.Username, request.Administrator.Password);
         using var detail = await client.GetAsync(response.Headers.Location);
         return (registration, await ReadAsync<BusinessResponse>(detail, HttpStatusCode.OK));
     }

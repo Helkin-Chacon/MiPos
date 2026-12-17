@@ -55,6 +55,19 @@ internal static class AuthenticationConfiguration
                 .RequireAuthenticatedUser()
                 .RequireClaim(JwtTokenGenerator.PermissionClaim, PermissionCodes.UsersAndRolesManage));
 
+            options.AddPolicy(PermissionCodes.SuperAdminNeeded, policy => policy
+                .RequireAuthenticatedUser()
+                .RequireAssertion(async context =>
+                    context.User.HasClaim(JwtTokenGenerator.PermissionClaim, PermissionCodes.SuperAdminNeeded) &&
+                    context.User.HasClaim(JwtTokenGenerator.RoleClaim, RoleCodes.SuperAdmin) &&
+                    context.Resource is HttpContext httpContext &&
+                    await httpContext.RequestServices.GetRequiredService<IUserService>()
+                        .IsSuperAdminAsync(httpContext.RequestAborted)));
+
+            options.AddPolicy(PermissionCodes.SettingsAccess, policy => policy
+                .RequireAuthenticatedUser()
+                .RequireClaim(JwtTokenGenerator.PermissionClaim, PermissionCodes.SettingsAccess));
+
             options.AddPolicy(PermissionCodes.CatalogAccess, policy => policy
                 .RequireAuthenticatedUser()
                 .RequireClaim(JwtTokenGenerator.PermissionClaim, PermissionCodes.CatalogAccess));

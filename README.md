@@ -123,6 +123,12 @@ Aplica las migraciones sobre la base que hayas configurado para la instalación:
 dotnet ef database update --project src/MiPos.Infrastructure --startup-project src/MiPos.Api
 ```
 
+La migración de asignación de usuarios conserva los datos y asigna a cada
+usuario operativo existente cuando su negocio tiene una sola sede activa.
+Si hay usuarios de un negocio sin sede activa o con varias, la migración
+se interrumpe y revierte. Para datos de prueba, puedes configurar una base
+local nueva y aplicar las migraciones desde cero.
+
 El login requiere un negocio, un rol y un usuario activos.
 `POST /api/v1/businesses` recibe los datos del negocio y los objetos
 `branch` y `administrator`. El servidor registra los tres en una transacción

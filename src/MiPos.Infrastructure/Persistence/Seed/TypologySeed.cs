@@ -23,7 +23,8 @@ internal static class TypologySeed
 
         Create((int)ProductType.Product, TypologyGroup.ProductType, "PRODUCT", "Producto", 1),
         Create((int)ProductType.Service, TypologyGroup.ProductType, "SERVICE", "Servicio", 2),
-        Create((int)ProductType.Combo, TypologyGroup.ProductType, "COMBO", "Combo", 3),
+        // Preserve the retired ID in the seed so existing databases need no data migration.
+        Create(14, TypologyGroup.ProductType, "COMBO", "Combo", 3),
 
         Create((int)UnitOfMeasure.Unit, TypologyGroup.UnitOfMeasure, "UNIT", "Unidad", 1),
         Create((int)UnitOfMeasure.Kg, TypologyGroup.UnitOfMeasure, "KG", "Kilogramo", 2),

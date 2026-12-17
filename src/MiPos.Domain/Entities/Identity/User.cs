@@ -4,6 +4,7 @@ public class User
 {
     public Guid Id { get; set; }
     public Guid BusinessId { get; set; }
+    public Guid? BranchId { get; set; }
     public Guid RoleId { get; set; }
     public required string Username { get; set; }
     public required string NormalizedUsername { get; set; }

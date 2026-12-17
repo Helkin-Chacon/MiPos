@@ -80,8 +80,12 @@ Table management can be enabled independently at branch level.
 ## 4. Users, Roles and Permissions
 
 Each user belongs to a business and has exactly one role from that business.
-Permissions are assigned through that role. Individual permission grants and
-individual branch assignments are outside the initial authorization model.
+Permissions are assigned through that role. Each administrator, cashier, and
+user of a custom role is assigned to one branch of the business. The
+`SUPERADMIN` has no fixed branch and can operate in every active branch of
+their business. The MVP uses the scope selected by the frontend for user,
+branch, and POS settings requests. Protected operations still require their
+role permissions.
 
 Permissions form a global catalog maintained by the development team.
 Each business owns its roles and their assignments. New and existing businesses
@@ -90,7 +94,8 @@ start with three roles:
 - `SUPERADMIN` (Superadministrador) is the business owner provisioned at
   registration. Only the owner can assign `ADMINISTRATOR` to another user.
 - `ADMINISTRATOR` (Administrador) has the same operational permissions.
-  Both reserved roles retain all catalog permissions, including future entries.
+  Both reserved roles receive shared catalog permissions, including future entries.
+  Only `SUPERADMIN` receives `SUPERADMIN_NEEDED`, which cannot be delegated.
 - `CASHIER` (Cajero) starts with `POS_SELL` and `CASH_REGISTER_OPEN_CLOSE`.
   Each business can customize the permissions assigned to its cashier role.
 
@@ -102,7 +107,8 @@ start with three roles:
 | `ADMIN_ACCESS` | Entrada al panel administrativo |
 | `CATALOG_ACCESS` | Categorías, productos y combos |
 | `REPORTS_ACCESS` | Todos los reportes |
-| `SETTINGS_ACCESS` | Negocio, operación del POS, métodos de pago e impresión |
+| `SETTINGS_ACCESS` | Configuración de la operación del POS, métodos de pago e impresión |
+| `SUPERADMIN_NEEDED` | Edición del negocio y creación o edición de sedes |
 | `USERS_AND_ROLES_MANAGE` | Administración de usuarios, roles y permisos |
 | `SANITATION_ACCESS` | Módulo de sanidad |
 | `BILLING_ACCESS` | Facturación electrónica |
@@ -116,10 +122,11 @@ permission updates protect both reserved roles and their complete
 sets of assignments.
 
 User management requires a valid JWT with `USERS_AND_ROLES_MANAGE` and is
-scoped to the authenticated business. The profile uses the authenticated user
-and business and requires a valid JWT. The assigned role must be active and
-belong to that business. Users
-cannot deactivate their own account. Deactivation and role changes must preserve
+scoped to the business and optional branch sent by the frontend. Creating
+an account requires a branch in that business. The profile uses the
+authenticated user and business and requires a valid JWT. The assigned role
+must be active and belong to that business. Users cannot deactivate their
+own account. Deactivation and role changes must preserve
 at least one active administrator or superadministrator in the business. The owner
 account can update its personal details through the profile endpoint.
 
@@ -203,7 +210,11 @@ Later catalog price changes must not modify existing order items.
 
 ## 7. Combos
 
-A combo is a sellable product composed of other products.
+A combo is a sellable product composed of other products. It belongs to the
+reserved `COMBOS` category of the business. Registration creates the category
+automatically. For existing businesses, creating the first combo also creates
+the category when needed. Only the combo workflow assigns products to this
+category. The category code stays fixed and the category stays active.
 
 Each combo has:
 

@@ -24,7 +24,7 @@
 // OPERATION_MODE: CASH_REGISTER_ONLY, CASH_REGISTER_AND_WAITERS
 // DEVICE_TYPE: CASH_REGISTER, WAITER, KITCHEN, ADMIN, SERVER
 // IDENTIFICATION_TYPE: CC, CE, NIT, PASSPORT (initial, non-exhaustive catalog)
-// PRODUCT_TYPE: PRODUCT, SERVICE, COMBO
+// PRODUCT_TYPE: PRODUCT, SERVICE. ID 14 (COMBO) is reserved for historical data.
 // UNIT_OF_MEASURE: UNIT, KG, GR, LITER, ML, HOUR
 // ORDER_TYPE: DINE_IN, TAKEAWAY, DELIVERY
 // CASH_REGISTER_MOVEMENT_TYPE: MANUAL_INCOME, WITHDRAWAL, EXPENSE, POSITIVE_ADJUSTMENT, NEGATIVE_ADJUSTMENT
@@ -166,6 +166,7 @@ Table roles {
 Table users {
   id uuid [pk]
   business_id uuid [not null]
+  branch_id uuid [note: 'Required for operational users; NULL for SUPERADMIN']
   role_id uuid [not null]
   username varchar [not null]
   normalized_username varchar [not null]
@@ -290,7 +291,7 @@ Table combo_components {
     (business_id, combo_id, product_id) [unique]
   }
 
-  Note: 'Fixed composition. The parent is COMBO; children are not combos; the parent has its own sale price in products.'
+  Note: 'Fixed composition. The parent is a PRODUCT in the reserved COMBOS category; children may not belong to that category. The parent has its own sale price.'
 }
 
 // ---- Restaurant ----
@@ -835,6 +836,7 @@ Ref fk_cash_register_movements_user_id: users.(id, business_id) < cash_register_
 Ref fk_cash_register_movements_source_device_id: devices.(id, business_id) < cash_register_movements.(source_device_id, business_id)
 Ref fk_cash_register_movements_original_movement_id: cash_register_movements.(id, business_id) < cash_register_movements.(original_movement_id, business_id)
 Ref fk_product_inventory_product_id: products.(id, business_id) < product_inventory.(product_id, business_id)
+Ref fk_users_branch_id: branches.(id, business_id) < users.(branch_id, business_id)
 Ref fk_product_inventory_branch_id: branches.(id, business_id) < product_inventory.(branch_id, business_id)
 Ref fk_inventory_movements_product_inventory_id: product_inventory.(id, business_id) < inventory_movements.(product_inventory_id, business_id)
 Ref fk_inventory_movements_user_id: users.(id, business_id) < inventory_movements.(user_id, business_id)

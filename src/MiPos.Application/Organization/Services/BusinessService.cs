@@ -1,12 +1,15 @@
 using System.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using MiPos.Application.Catalog.Interfaces;
+using MiPos.Application.Catalog.Requests;
 using MiPos.Application.Common.Exceptions;
 using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Identity.Interfaces;
 using MiPos.Application.Organization.Interfaces;
 using MiPos.Application.Organization.Requests;
 using MiPos.Application.Organization.Responses;
+using MiPos.Domain.Constants.Catalog;
 using MiPos.Domain.Entities.Identity;
 using MiPos.Domain.Entities.Organization;
 using MiPos.Domain.Enums.Typologies;
@@ -14,7 +17,7 @@ using MiPos.Domain.Enums.Typologies;
 namespace MiPos.Application.Organization.Services;
 
 public class BusinessService(IMiPosDbContext dbContext,
-    IPasswordHasher<User> passwordHasher, IBranchService branchService, IRoleService roleService) : IBusinessService
+    IPasswordHasher<User> passwordHasher, IBranchService branchService, IRoleService roleService, ICategoryService categoryService) : IBusinessService
 {
     public async Task<BusinessResponse> GetBusinessByIdAsync(Guid businessId, CancellationToken cancellationToken)
     {
@@ -98,6 +101,12 @@ public class BusinessService(IMiPosDbContext dbContext,
         administrator.PasswordHash = passwordHasher.HashPassword(administrator, request.Administrator.Password);
         dbContext.Users.Add(administrator);
         await dbContext.SaveChangesAsync(cancellationToken);
+        await categoryService.CreateCategoryAsync(business.Id, new CreateCategoryRequest
+        {
+            Code = CategoryCodes.Combos,
+            Name = "Combos"
+        }, cancellationToken);
+
         await transaction.CommitAsync(cancellationToken);
         return new CreateBusinessResponse
         {

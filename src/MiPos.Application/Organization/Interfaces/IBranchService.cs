@@ -1,11 +1,14 @@
 using MiPos.Application.Organization.Requests;
 using MiPos.Application.Organization.Responses;
+using MiPos.Domain.Entities.Organization;
 
 namespace MiPos.Application.Organization.Interfaces;
 
 public interface IBranchService
 {
-    Task<List<BranchResponse>> GetBranchesByBusinessIdAsync(Guid businessId, CancellationToken cancellationToken);
+    Task<Branch> FindBranchAsync(Guid businessId, Guid branchId, CancellationToken cancellationToken, bool allowInactive = false);
+
+    Task<List<BranchResponse>> GetBranchesByBusinessIdAsync(Guid businessId, Guid? branchId, CancellationToken cancellationToken);
 
     Task<BranchResponse> GetBranchByIdAsync(Guid businessId, Guid branchId, CancellationToken cancellationToken);
 

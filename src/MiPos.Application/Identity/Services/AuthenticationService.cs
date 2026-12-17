@@ -5,6 +5,7 @@ using MiPos.Application.Identity.Interfaces;
 using MiPos.Application.Identity.Models;
 using MiPos.Application.Identity.Requests;
 using MiPos.Domain.Entities.Identity;
+using MiPos.Domain.Constants.Identity;
 
 namespace MiPos.Application.Identity.Services;
 
@@ -32,7 +33,10 @@ public class AuthenticationService(IMiPosDbContext dbContext, IPasswordHasher<Us
         var roleCode = await dbContext.Roles
             .Where(role => role.Id == user.RoleId && role.BusinessId == user.BusinessId && role.IsActive && role.DeletedAt == null)
             .Select(role => role.Code).SingleOrDefaultAsync(cancellationToken);
-        if (roleCode is null)
+        if (roleCode is null || (roleCode == RoleCodes.SuperAdmin && user.BranchId.HasValue) ||
+            (roleCode != RoleCodes.SuperAdmin && !await dbContext.Branches.AnyAsync(branch =>
+                branch.Id == user.BranchId && branch.BusinessId == user.BusinessId &&
+                branch.IsActive && branch.DeletedAt == null, cancellationToken)))
         {
             return null;
         }
@@ -42,7 +46,10 @@ public class AuthenticationService(IMiPosDbContext dbContext, IPasswordHasher<Us
 
         return new AuthenticatedUser
         {
-            UserId = user.Id, BusinessId = user.BusinessId, RoleCode = roleCode, Permissions = permissions
+            UserId = user.Id,
+            BusinessId = user.BusinessId,
+            RoleCode = roleCode,
+            Permissions = permissions
         };
     }
 }

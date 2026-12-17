@@ -75,7 +75,7 @@ example, `GetBranchesByBusinessId` calls `GetBranchesByBusinessIdAsync`.
 Name identifier parameters for the resource they identify, such as
 `businessId`, `branchId`, and `typologyId`. In nested routes, use the
 parent resource's identifier when the route is scoped to that parent.
-For example, `/api/v1/businesses/{businessId}/branches` uses `businessId`,
+For example, `/api/v1/businesses/{businessId}` uses `businessId`,
 and `/api/v1/branches/{branchId}` uses `branchId`.
 
 Keep the identifier name consistent across the route template, controller
@@ -286,18 +286,18 @@ internet access.
 
 Authorization must be enforced by the backend.
 
-- Validate business ownership.
-- Validate branch access where applicable.
-- Do not trust client-supplied user or business identifiers
-  without validating the authenticated context.
+- Apply the required JWT permissions on protected endpoints.
+- The MVP endpoints for users, branches, POS settings and products use the frontend
+  headers as their data scope. They do not verify scope membership against
+  the authenticated account. Other business routes check the JWT business.
 - Do not expose passwords, password hashes, tokens,
   or authentication secrets.
 
 POST `/api/v1/auth/login` accepts `username` and `password` over HTTPS.
 The server looks up the globally unique username and uses the business
 associated with that account.
-Success returns `data.accessToken` in the standard envelope. Invalid
-credentials return a generic 401.
+Success returns `data.accessToken` in the standard envelope.
+Invalid credentials return a generic 401.
 
 Send the JWT in `Authorization: Bearer <accessToken>` on protected requests.
 The default lifetime is 12 hours. The token carries the role and permissions
@@ -306,9 +306,15 @@ check ownership using the authenticated business claim. Access to protected
 endpoints requires a valid JWT. User administration also requires the
 `USERS_AND_ROLES_MANAGE` permission claim.
 
-Authenticated users can read their current profile with `GET /api/v1/profile`.
-The profile includes `roleName` and `permissions`, an array of permission
-codes ordered by code for the user's current role in their business.
+After login, call `GET /api/v1/profile` with the JWT and without scope
+headers. The profile returns `businessId`, the account's assigned `branchId`
+(null for the owner), and `branches` with each available branch's `id` and
+`name`. The owner receives all active branches of the business. Other users
+receive their assigned branch if it is active. The list is ordered by name
+and ID. Use `businessId` for `X-Business-Id` and the selected branch ID for
+`X-Branch-Id`. Clients can select `branches[0].id` by default when the list
+has entries. The profile also includes `roleName` and `permissions`, ordered
+by code.
 Send `username`, `firstName`, `lastName`, and `email` to `PUT /api/v1/profile`.
 Use `PUT /api/v1/profile/password` for `currentPassword` and `newPassword`.
 Both routes identify the user from the JWT.
@@ -316,14 +322,18 @@ Successful updates return `data: true`. A duplicate username returns 409
 and an incorrect current password returns 422. Existing JWTs remain valid until
 their original expiration after a password change.
 
-### Product prices
+### Products
+
+All `/api/v1/products` endpoints require `X-Business-Id` to select the shared
+product catalog. A missing or invalid header returns 400. Creating or updating
+a product also requires `CATALOG_ACCESS`.
 
 `POST /api/v1/products` and `PUT /api/v1/products/{productId}` accept the
 product's current sale price in the `price` field. The price is expressed
 in the business currency.
 
 Sellable products require a category and a positive price with up to four
-decimal places. A category must belong to the authenticated business and
+decimal places. A category must belong to the business selected by the header and
 be active when first assigned to a product. A non-sellable product may
 omit both category and price. An active unit of measure is required.
 When `productTypeId` is omitted or null, POST uses Product (12) and PUT
@@ -338,7 +348,7 @@ provided. The list supports `search` by name and the `categoryId` and
 Results are ordered by name and then identifier.
 
 Use `GET /api/v1/products/by-barcode?barcode=00123` to find a product by
-its exact barcode in the authenticated business. The barcode is required
+its exact barcode in the business selected by the header. The barcode is required
 and accepts up to 100 characters. The endpoint returns 404 when the
 business has no matching product.
 
@@ -348,14 +358,17 @@ business has no matching product.
 in `data.items`. It supports `search`, `categoryId`, `isActive`, `page`,
 and `pageSize`. Use the detail endpoint to retrieve the components.
 
-Use `POST /api/v1/combos` with `name`, `categoryId`, `price`, optional
+Use `POST /api/v1/combos` with `name`, `price`, optional
 `description`, and a nonempty `components` list. Each component has a
 `productId` and a positive `quantity` with up to four decimal places.
-Component products must be distinct, belong to the authenticated business,
-and have a type other than Combo.
+Components must be distinct, belong to the authenticated business, and
+belong outside its reserved `COMBOS` category.
 
-The server creates the sellable Combo product and its components in one
-transaction. It uses the Unit typology and preserves the component order
+The server assigns the business's reserved `COMBOS` category automatically
+and returns `productTypeId: 12` (Product). Registration provisions the
+category. For an existing business the first combo creation provisions it
+when needed. The sellable product and its components are saved together.
+The server uses the Unit typology and preserves the component order
 from the request. The response is 201 with `data.product` and
 `data.components`, and a Location pointing to `GET /api/v1/combos/{comboId}`.
 The GET returns the same shape. Use `data.product.id` as the combo identifier.
@@ -384,7 +397,7 @@ and delivery fee overrides are enabled. The registration still accepts
 `branch.usesTables`, which is stored on the first branch.
 
 Send the complete set of editable fields for each PUT. Both operations
-require a JWT from the owning business.
+require a JWT with `SUPERADMIN_NEEDED` from the active owner of the business.
 
 | Endpoint | Editable fields |
 | --- | --- |
@@ -404,20 +417,22 @@ codes are returned as strings and retain their leading zeros.
 
 ### Branch POS settings
 
-Use `GET /api/v1/businesses/{businessId}/branches` to load the branches
-available to the authenticated business. The client can select the sole
-active branch automatically or show a selector when multiple active
-branches exist.
+Send `X-Business-Id` to branch endpoints. For `GET /api/v1/branches`, the
+owner receives all nondeleted branches of the selected business. For other
+users, `X-Branch-Id` is required and filters the list to an active branch
+within the selected business. Use `POST /api/v1/branches` to create a branch.
+For branch administration, `GET` and `PUT /api/v1/branches/{branchId}` identify
+the target record by its route ID. Creating or editing branches requires
+`SUPERADMIN_NEEDED`.
 
-`GET /api/v1/branches/{branchId}/pos-settings` (`GetPosSettings`)
-returns the settings for the selected branch. Send the complete settings
-and the version returned by GET to
-`PUT /api/v1/branches/{branchId}/pos-settings` (`UpdatePosSettings`).
-Both operations require an authenticated user and return 404 for a branch
-outside the authenticated business. A stale version returns 409.
+`GET /api/v1/pos-settings` (`GetPosSettings`) and
+`PUT /api/v1/pos-settings` (`UpdatePosSettings`) use `X-Business-Id` and
+`X-Branch-Id` to select an active branch. A nonexistent or inactive scope
+returns 404. PUT requires `SETTINGS_ACCESS` and the version returned by GET.
+A stale version returns 409.
 
 Both operations return 200 with the following settings in `data`.
-`branchId` is returned by the server and supplied in the PUT URL.
+`branchId` is returned by the server and supplied in the PUT header.
 
 ```json
 {
@@ -441,17 +456,19 @@ The PUT preserves the branch's contact, location, and other operational data.
 ### Business user administration
 
 These endpoints require a valid JWT with the `USERS_AND_ROLES_MANAGE`
-permission claim. The authenticated business scopes all operations.
+permission claim. `X-Business-Id` is required and `X-Branch-Id` filters
+the user records in that business. Creating an account requires both headers
+and stores the selected branch as the new user's assignment.
 
 | Method and path | Request | Success |
 | --- | --- | --- |
-| `GET /api/v1/users` | | 200 with active and inactive employees, including administrators |
+| `GET /api/v1/users` | Optional `X-Branch-Id` header | 200 with active and inactive employees, including administrators |
 | `POST /api/v1/users` | `username`, `password`, `firstName`, `lastName`, `email`, `roleId` | 201 with the created user |
 | `GET /api/v1/users/{userId}` | | 200 with the selected user |
 | `PUT /api/v1/users/{userId}` | `username`, `firstName`, `lastName`, `email`, `roleId` | 200 with `data: true` |
 | `PATCH /api/v1/users/{userId}/status` | `isActive` | 200 with `data: true` |
 
-All request fields shown are required. GET and POST return `id`, `username`,
+All request body fields shown are required. GET and POST return `id`, `branchId`, `username`,
 `firstName`, `lastName`, `email`, `roleId`, `roleCode`, `roleName`, and `isActive`.
 Only the active `SUPERADMIN` can create or promote an `ADMINISTRATOR`.
 Only the active `SUPERADMIN` can view other administrators in the user list
@@ -482,7 +499,8 @@ The count includes active and inactive users in the business and excludes
 logically deleted users.
 The PUT request replaces the full set of assignments. An empty list clears
 the assignments. An inaccessible role returns 404. Unknown or duplicate
-permissions and changes to `ADMINISTRATOR` or `SUPERADMIN` return 422. Concurrent
+permissions, attempts to delegate `SUPERADMIN_NEEDED`, and changes to
+`ADMINISTRATOR` or `SUPERADMIN` return 422. Concurrent
 edits can return 409.
 
 ## 13. Concurrency and Transactional Operations

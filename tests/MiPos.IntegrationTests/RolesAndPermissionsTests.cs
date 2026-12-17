@@ -25,7 +25,7 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
     [
         "ADMIN_ACCESS", "BILLING_ACCESS", "CASH_REGISTER_MOVEMENTS", "CASH_REGISTER_OPEN_CLOSE",
         "CATALOG_ACCESS", "POS_SELL", "REPORTS_ACCESS", "SANITATION_ACCESS", "SETTINGS_ACCESS",
-        "USERS_AND_ROLES_MANAGE"
+        "SUPERADMIN_NEEDED", "USERS_AND_ROLES_MANAGE"
     ];
 
     [Theory]
@@ -41,13 +41,13 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
     }
 
     [Fact]
-    public void ModelSeedsTheTenPermissionsAndMatchesTheMigration()
+    public void ModelSeedsThePermissionCatalogAndMatchesTheMigration()
     {
         using var context = new MiPosDbContext(new DbContextOptionsBuilder<MiPosDbContext>().UseNpgsql().Options);
         var model = context.GetService<IDesignTimeModel>().Model;
         var permissions = model.FindEntityType(typeof(Permission))!.GetSeedData().ToList();
         Assert.Equal(InitialCodes, permissions.Select(permission => (string)permission["Code"]!).Order(StringComparer.Ordinal));
-        Assert.Equal(10, permissions.Select(permission => (Guid)permission["Id"]!).Distinct().Count());
+        Assert.Equal(InitialCodes.Length, permissions.Select(permission => (Guid)permission["Id"]!).Distinct().Count());
         Assert.All(permissions, permission =>
         {
             Assert.NotEqual(Guid.Empty, permission["Id"]);
@@ -78,6 +78,11 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
         var legacyAdministratorRoleId = await context.Roles.Where(role =>
             role.BusinessId == existingBusinessId && role.Code == RoleCodes.Administrator)
             .Select(role => role.Id).SingleAsync();
+        var existingBranchId = Guid.NewGuid();
+        await context.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO branches (id, business_id, name, operation_mode_id)
+            VALUES ({existingBranchId}, {existingBusinessId}, 'Principal', {(int)MiPos.Domain.Enums.Typologies.OperationMode.CashRegisterOnly})
+            """);
         var legacyOwnerId = Guid.NewGuid();
         var legacyAdminId = Guid.NewGuid();
         await context.Database.ExecuteSqlInterpolatedAsync($"""
@@ -91,6 +96,9 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
         await migrator.MigrateAsync();
         var legacyOwner = await context.Users.AsNoTracking().SingleAsync(user => user.Id == legacyOwnerId);
         Assert.Equal("preserved-hash", legacyOwner.PasswordHash);
+        Assert.Null(legacyOwner.BranchId);
+        Assert.Equal(existingBranchId, await context.Users.Where(user => user.Id == legacyAdminId)
+            .Select(user => user.BranchId).SingleAsync());
         Assert.Equal(RoleCodes.SuperAdmin, await context.Roles.Where(role => role.Id == legacyOwner.RoleId)
             .Select(role => role.Code).SingleAsync());
         Assert.Equal(legacyAdministratorRoleId, await context.Users.Where(user => user.Id == legacyAdminId)
@@ -126,6 +134,7 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
             {
                 Id = Guid.NewGuid(),
                 BusinessId = businessId,
+                BranchId = businessId == created.BusinessId ? created.BranchId : existingBranchId,
                 RoleId = roleId,
                 Username = username,
                 NormalizedUsername = User.NormalizeUsername(username),
@@ -189,7 +198,8 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
         Assert.Equal(1, superAdmin.UsersCount);
         Assert.Equal(catalog.Select(permission => permission.Id), superAdmin.Permissions.Select(permission => permission.Id));
         Assert.Equal(2, cashier.UsersCount);
-        Assert.Equal(catalog.Select(permission => permission.Id), administrator.Permissions.Select(permission => permission.Id));
+        Assert.Equal(catalog.Where(permission => permission.Code != PermissionCodes.SuperAdminNeeded)
+            .Select(permission => permission.Id), administrator.Permissions.Select(permission => permission.Id));
         Assert.Equal(createdCashier, cashier.Id);
         Assert.Equal("Cajero", cashier.Name);
         Assert.True(cashier.IsActive);
@@ -201,6 +211,12 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
         using var updated = await client.PutAsJsonAsync(path, new { permissionIds = new[] { sell, reportPermissionId } });
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         Assert.True((await updated.Content.ReadFromJsonAsync<ApiResponse<bool>>())!.Data);
+
+        using var reserved = await client.PutAsJsonAsync(path, new
+        {
+            permissionIds = new[] { permissions[PermissionCodes.SuperAdminNeeded].Id }
+        });
+        await ErrorHandlingTests.AssertApiError(reserved, 422);
 
         using var missing = await client.PutAsJsonAsync(path, new { permissionIds = new[] { Guid.NewGuid() } });
         await ErrorHandlingTests.AssertApiError(missing, 422);
@@ -225,7 +241,7 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
             Assert.Single(updatedRoles, role => role.Id == cashier.Id).Permissions.Select(permission => permission.Code));
         Assert.Equal(2, await context.Roles.Where(role => role.Id == cashier.Id).Select(role => role.Version).SingleAsync());
         Assert.True(await context.RolePermissions.AnyAsync(assignment => assignment.RoleId == existingCashier));
-        Assert.Equal(catalog.Count, await context.RolePermissions.CountAsync(assignment => assignment.RoleId == administrator.Id));
+        Assert.Equal(catalog.Count - 1, await context.RolePermissions.CountAsync(assignment => assignment.RoleId == administrator.Id));
 
         using var cleared = await client.PutAsJsonAsync(path, new { permissionIds = Array.Empty<Guid>() });
         Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
@@ -252,7 +268,8 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
         });
 
         var assignments = await context.RolePermissions.Where(assignment => assignment.BusinessId == businessId).ToListAsync();
-        Assert.Equal(permissions.Values.Select(permission => permission.Id).Order(),
+        Assert.Equal(permissions.Values.Where(permission => permission.Code != PermissionCodes.SuperAdminNeeded)
+            .Select(permission => permission.Id).Order(),
             assignments.Where(assignment => assignment.RoleId == administrator.Id).Select(assignment => assignment.PermissionId).Order());
         Assert.Equal(permissions.Values.Select(permission => permission.Id).Order(),
             assignments.Where(assignment => assignment.RoleId == superAdmin.Id).Select(assignment => assignment.PermissionId).Order());

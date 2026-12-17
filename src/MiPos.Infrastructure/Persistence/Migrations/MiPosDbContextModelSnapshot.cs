@@ -341,8 +341,15 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         {
                             Id = new Guid("ce203714-a5e9-47cb-bfb6-8b545844d874"),
                             Code = "SETTINGS_ACCESS",
-                            Description = "Configuración del negocio, operación del POS, métodos de pago e impresión.",
+                            Description = "Configuración de la operación del POS, métodos de pago e impresión.",
                             Name = "Configuración"
+                        },
+                        new
+                        {
+                            Id = new Guid("9c79df33-5a6e-4b22-b141-86e1d01b3ec4"),
+                            Code = "SUPERADMIN_NEEDED",
+                            Description = "Editar el negocio y crear o editar sus sedes. Exclusivo del superadministrador.",
+                            Name = "Administrar negocio y sedes"
                         },
                         new
                         {
@@ -449,6 +456,10 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
                     b.Property<Guid>("BusinessId")
                         .HasColumnType("uuid")
                         .HasColumnName("business_id");
@@ -529,29 +540,6 @@ namespace MiPos.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("MiPos.Domain.Entities.Organization.Branch", b =>
                 {
-                    b.Property<bool>("AllowDeliveryFeeOverride")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(true)
-                        .HasColumnName("allow_delivery_fee_override");
-
-                    b.Property<decimal?>("DefaultDeliveryFee")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("default_delivery_fee");
-
-                    b.Property<bool>("DeliveryEnabled")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(true)
-                        .HasColumnName("delivery_enabled");
-
-                    b.Property<bool>("DineInEnabled")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(true)
-                        .HasColumnName("dine_in_enabled");
-
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
@@ -559,6 +547,12 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                     b.Property<string>("Address")
                         .HasColumnType("varchar")
                         .HasColumnName("address");
+
+                    b.Property<bool>("AllowDeliveryFeeOverride")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("allow_delivery_fee_override");
 
                     b.Property<Guid>("BusinessId")
                         .HasColumnType("uuid")
@@ -570,13 +564,30 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<decimal?>("DefaultDeliveryFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("default_delivery_fee");
+
                     b.Property<DateTime?>("DeletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
 
+                    b.Property<bool>("DeliveryEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("delivery_enabled");
+
                     b.Property<int?>("DepartmentId")
                         .HasColumnType("integer")
                         .HasColumnName("department_id");
+
+                    b.Property<bool>("DineInEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("dine_in_enabled");
 
                     b.Property<bool>("InventoryEnabled")
                         .ValueGeneratedOnAdd()
@@ -1251,6 +1262,13 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("fk_users_business_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Organization.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_users_branch_id");
 
                     b.HasOne("MiPos.Domain.Entities.Identity.Role", null)
                         .WithMany()

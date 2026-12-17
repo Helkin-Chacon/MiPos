@@ -165,7 +165,8 @@ public sealed class TypologyTests(MiPosApiFactory factory)
             var expectedIds = Enumerable.Range(nextId, expectedCodes.Length);
 
             Assert.Equal(expectedCodes, groupRows.Select(row => (string)row[nameof(Typology.Code)]!));
-            Assert.Equal(expectedIds, Enum.GetValuesAsUnderlyingType(values).Cast<int>());
+            var activeEnumIds = group == TypologyGroup.ProductType ? expectedIds.Where(id => id != 14) : expectedIds;
+            Assert.Equal(activeEnumIds, Enum.GetValuesAsUnderlyingType(values).Cast<int>());
             Assert.Equal(expectedIds, groupRows.Select(row => (int)row[nameof(Typology.Id)]!));
             Assert.Equal(Enumerable.Range(1, groupRows.Length),
                 groupRows.Select(row => (int)row[nameof(Typology.SortOrder)]!));

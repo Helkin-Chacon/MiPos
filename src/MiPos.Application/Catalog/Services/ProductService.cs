@@ -5,12 +5,13 @@ using MiPos.Application.Catalog.Responses;
 using MiPos.Application.Common.Exceptions;
 using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Common.Responses;
+using MiPos.Domain.Constants.Catalog;
 using MiPos.Domain.Entities.Catalog;
 using MiPos.Domain.Enums.Typologies;
 
 namespace MiPos.Application.Catalog.Services;
 
-public class ProductService(IMiPosDbContext dbContext) : IProductService
+public class ProductService(IMiPosDbContext dbContext, ICategoryService categoryService) : IProductService
 {
     private const decimal MaximumDecimalValue = 99999999999999.9999m;
 
@@ -48,7 +49,7 @@ public class ProductService(IMiPosDbContext dbContext) : IProductService
     {
         var product = await BusinessProducts(businessId).SingleOrDefaultAsync(item => item.Id == productId, cancellationToken)
             ?? throw ProductNotFound();
-        if (product.ProductTypeId == (int)ProductType.Combo)
+        if (await ComboCategories(businessId).AnyAsync(category => category.Id == product.CategoryId, cancellationToken))
         {
             throw new BusinessValidationException("Edición no disponible", "Este endpoint solo edita productos y servicios.");
         }
@@ -93,12 +94,11 @@ public class ProductService(IMiPosDbContext dbContext) : IProductService
     #region Combos
 
     public Task<PagedResponse<ProductResponse>> GetCombosAsync(Guid businessId, ProductListRequest request, CancellationToken cancellationToken) =>
-        ListProductsAsync(BusinessProducts(businessId).Where(product => product.ProductTypeId == (int)ProductType.Combo), request, cancellationToken);
+        ListProductsAsync(BusinessCombos(businessId), request, cancellationToken);
 
     public async Task<ComboResponse> GetComboAsync(Guid businessId, Guid comboId, CancellationToken cancellationToken)
     {
-        var query = BusinessProducts(businessId).AsNoTracking()
-            .Where(product => product.Id == comboId && product.ProductTypeId == (int)ProductType.Combo);
+        var query = BusinessCombos(businessId).AsNoTracking().Where(product => product.Id == comboId);
         var product = await ProjectProducts(query).SingleOrDefaultAsync(cancellationToken)
             ?? throw ComboNotFound();
 
@@ -120,8 +120,8 @@ public class ProductService(IMiPosDbContext dbContext) : IProductService
 
     public async Task<ComboResponse> CreateComboAsync(Guid businessId, CreateComboRequest request, CancellationToken cancellationToken)
     {
-        var productRequest = await ValidateComboAsync(businessId, request, null, cancellationToken);
-        var combo = NewProduct(businessId, productRequest, (int)ProductType.Combo);
+        var productRequest = await ValidateComboAsync(businessId, request, cancellationToken);
+        var combo = NewProduct(businessId, productRequest, (int)ProductType.Product);
         var components = await BuildComboComponentsAsync(combo, request, combo.CreatedAt, cancellationToken);
         dbContext.Products.Add(combo);
         dbContext.ComboComponents.AddRange(components);
@@ -131,10 +131,10 @@ public class ProductService(IMiPosDbContext dbContext) : IProductService
 
     public async Task<ComboResponse> UpdateComboAsync(Guid businessId, Guid comboId, UpdateComboRequest request, CancellationToken cancellationToken)
     {
-        var combo = await BusinessProducts(businessId).SingleOrDefaultAsync(
-            product => product.Id == comboId && product.ProductTypeId == (int)ProductType.Combo, cancellationToken)
+        var combo = await BusinessCombos(businessId).SingleOrDefaultAsync(
+            product => product.Id == comboId, cancellationToken)
             ?? throw ComboNotFound();
-        var productRequest = await ValidateComboAsync(businessId, request, combo.CategoryId, cancellationToken);
+        var productRequest = await ValidateComboAsync(businessId, request, cancellationToken);
         var now = DateTime.UtcNow;
         var components = await BuildComboComponentsAsync(combo, request, now, cancellationToken);
         var existing = await dbContext.ComboComponents
@@ -159,7 +159,6 @@ public class ProductService(IMiPosDbContext dbContext) : IProductService
         dbContext.ComboComponents.RemoveRange(existing.Values);
         combo.Name = productRequest.Name.Trim();
         combo.Description = NormalizeOptional(productRequest.Description);
-        combo.CategoryId = productRequest.CategoryId;
         combo.Price = productRequest.Price;
         combo.IsActive = request.IsActive;
         combo.UpdatedAt = now;
@@ -169,22 +168,31 @@ public class ProductService(IMiPosDbContext dbContext) : IProductService
         return await GetComboAsync(businessId, comboId, cancellationToken);
     }
 
-    private async Task<CreateProductRequest> ValidateComboAsync(Guid businessId, CreateComboRequest request, Guid? previousCategoryId, CancellationToken cancellationToken)
+    private async Task<CreateProductRequest> ValidateComboAsync(
+        Guid businessId, CreateComboRequest request, CancellationToken cancellationToken)
     {
+        var categoryId = await ComboCategories(businessId).Select(category => (Guid?)category.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (categoryId is null)
+        {
+            var category = await categoryService.CreateCategoryAsync(businessId, new CreateCategoryRequest
+            {
+                Code = CategoryCodes.Combos,
+                Name = "Combos"
+            }, cancellationToken);
+            categoryId = category.Id;
+        }
+
         var productRequest = new CreateProductRequest
         {
             Name = request.Name,
             Description = request.Description,
-            CategoryId = request.CategoryId,
+            CategoryId = categoryId,
             Price = request.Price,
             UnitOfMeasureId = (int)UnitOfMeasure.Unit
         };
-        if (!await IsActiveTypologyAsync((int)ProductType.Combo, TypologyGroup.ProductType, cancellationToken))
-        {
-            throw new BusinessValidationException("Tipo de producto inválido", "El tipo Combo debe estar activo.");
-        }
-
-        await ValidateCatalogFieldsAsync(businessId, productRequest, previousCategoryId, cancellationToken);
+        await ValidateCatalogFieldsAsync(businessId, productRequest, previousCategoryId: null, cancellationToken,
+            allowComboCategory: true);
         return productRequest;
     }
 
@@ -214,7 +222,7 @@ public class ProductService(IMiPosDbContext dbContext) : IProductService
         }
 
         var validCount = await BusinessProducts(combo.BusinessId).CountAsync(
-            product => productIds.Contains(product.Id) && product.ProductTypeId != (int)ProductType.Combo, cancellationToken);
+            product => productIds.Contains(product.Id) && product.CategoryId != combo.CategoryId, cancellationToken);
         if (validCount != components.Count)
         {
             throw new BusinessValidationException("Composición inválida",
@@ -283,6 +291,15 @@ public class ProductService(IMiPosDbContext dbContext) : IProductService
         };
     }
 
+    private IQueryable<Category> ComboCategories(Guid businessId) =>
+        dbContext.Categories.Where(category => category.BusinessId == businessId && category.Code == CategoryCodes.Combos);
+
+    private IQueryable<Product> BusinessCombos(Guid businessId)
+    {
+        var categories = ComboCategories(businessId);
+        return BusinessProducts(businessId).Where(product => categories.Any(category => category.Id == product.CategoryId));
+    }
+
     private IQueryable<Product> BusinessProducts(Guid businessId) =>
         dbContext.Products.Where(product => product.BusinessId == businessId && product.DeletedAt == null);
 
@@ -309,7 +326,8 @@ public class ProductService(IMiPosDbContext dbContext) : IProductService
         };
 
     private async Task ValidateCatalogFieldsAsync(
-        Guid businessId, CreateProductRequest request, Guid? previousCategoryId, CancellationToken cancellationToken)
+        Guid businessId, CreateProductRequest request, Guid? previousCategoryId, CancellationToken cancellationToken,
+        bool allowComboCategory = false)
     {
         if (!await IsActiveTypologyAsync(request.UnitOfMeasureId, TypologyGroup.UnitOfMeasure, cancellationToken))
         {
@@ -318,11 +336,17 @@ public class ProductService(IMiPosDbContext dbContext) : IProductService
 
         if (request.CategoryId is Guid categoryId)
         {
-            var validCategory = await dbContext.Categories.AnyAsync(category => category.Id == categoryId
-                && category.BusinessId == businessId && (category.IsActive || category.Id == previousCategoryId), cancellationToken);
-            if (!validCategory)
+            var categoryCode = await dbContext.Categories.Where(category => category.Id == categoryId &&
+                category.BusinessId == businessId && (category.IsActive || category.Id == previousCategoryId))
+                .Select(category => category.Code).SingleOrDefaultAsync(cancellationToken);
+            if (categoryCode is null)
             {
                 throw new BusinessValidationException("Categoría inválida", "Selecciona una categoría activa del negocio.");
+            }
+
+            if (!allowComboCategory && categoryCode == CategoryCodes.Combos)
+            {
+                throw new BusinessValidationException("Categoría reservada", "Crea los combos desde el módulo de combos.");
             }
         }
         else if (request.IsSellable)
