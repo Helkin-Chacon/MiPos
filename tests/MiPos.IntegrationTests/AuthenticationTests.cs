@@ -235,7 +235,7 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
         var business = await MiPosApiFactory.CreateBusinessService(dbContext).CreateBusinessAsync(new CreateBusinessRequest
         {
             Name = code,
-            Branch = new InitialBranchRequest { Name = "Principal" },
+            Branches = [new InitialBranchRequest { Name = "Principal" }],
             Administrator = new InitialAdministratorRequest { Username = $"admin-{code}", FirstName = "Ana", LastName = "Gómez", Email = $"admin-{code}@example.com", Password = password }
         }, CancellationToken.None);
         return await dbContext.Users.SingleAsync(user => user.BusinessId == business.BusinessId);

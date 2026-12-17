@@ -41,9 +41,14 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
     {
         using var client = MiPosApiFactory.CreateAuthenticatedClient(factory);
         var missingBranch = NewBusiness();
-        missingBranch.Branch = null!;
+        missingBranch.Branches = null!;
         using var missingBranchResponse = await client.PostAsJsonAsync(BusinessesPath, missingBranch);
         await ErrorHandlingTests.AssertApiError(missingBranchResponse, 400);
+
+        var emptyBranches = NewBusiness();
+        emptyBranches.Branches = [];
+        using var emptyBranchesResponse = await client.PostAsJsonAsync(BusinessesPath, emptyBranches);
+        await ErrorHandlingTests.AssertApiError(emptyBranchesResponse, 400);
 
         var missingAdministrator = NewBusiness();
         missingAdministrator.Administrator = null!;
@@ -129,25 +134,49 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
             .Select(item => item.Id).SingleAsync();
         var yopalId = await setup.Typologies.Where(item => item.GroupId == (int)TypologyGroup.Municipality && item.Code == "85001")
             .Select(item => item.Id).SingleAsync();
-        request.Branch.Address = "Calle 10";
-        request.Branch.Phone = "3001234567";
-        request.Branch.OperationModeId = (int)OperationMode.CashRegisterAndWaiters;
-        request.Branch.UsesTables = true;
-        request.Branch.InventoryEnabled = true;
+        request.Branches[0].Address = "Calle 10";
+        request.Branches[0].Phone = "3001234567";
+        request.Branches[0].OperationModeId = (int)OperationMode.CashRegisterAndWaiters;
+        request.Branches[0].UsesTables = true;
+        request.Branches[0].InventoryEnabled = true;
+        request.Branches.Add(new InitialBranchRequest
+        {
+            Name = "Sede dos",
+            Address = "Calle 20",
+            Phone = "3007654321",
+            OperationModeId = (int)OperationMode.CashRegisterOnly,
+            UsesTables = false,
+            InventoryEnabled = false
+        });
         var (registration, business) = await RegisterBusinessAsync(client, request);
+        Assert.Equal(2, registration.BranchIds.Count);
+        Assert.Equal(registration.BranchIds[0], registration.BranchId);
         var firstBranch = await setup.Branches.AsNoTracking().SingleAsync(item => item.Id == registration.BranchId);
+        var secondBranch = await setup.Branches.AsNoTracking().SingleAsync(item => item.Id == registration.BranchIds[1]);
         Assert.Equal(business.Id, firstBranch.BusinessId);
-        Assert.Equal(request.Branch.Name, firstBranch.Name);
+        Assert.Equal(request.Branches[0].Name, firstBranch.Name);
         Assert.Equal(casanareId, firstBranch.DepartmentId);
         Assert.Equal(yopalId, firstBranch.MunicipalityId);
-        Assert.Equal(request.Branch.Address, firstBranch.Address);
-        Assert.Equal(request.Branch.Phone, firstBranch.Phone);
-        Assert.Equal(request.Branch.OperationModeId, firstBranch.OperationModeId);
+        Assert.Equal(request.Branches[0].Address, firstBranch.Address);
+        Assert.Equal(request.Branches[0].Phone, firstBranch.Phone);
+        Assert.Equal(request.Branches[0].OperationModeId, firstBranch.OperationModeId);
         Assert.Equal("America/Bogota", firstBranch.TimeZone);
         Assert.True(firstBranch.IsActive);
         Assert.True(firstBranch.UsesTables);
         Assert.True(firstBranch.InventoryEnabled);
         AssertDefaultPosSettings(firstBranch);
+        Assert.Equal(business.Id, secondBranch.BusinessId);
+        Assert.Equal(request.Branches[1].Name, secondBranch.Name);
+        Assert.Equal(casanareId, secondBranch.DepartmentId);
+        Assert.Equal(yopalId, secondBranch.MunicipalityId);
+        Assert.Equal(request.Branches[1].Address, secondBranch.Address);
+        Assert.Equal(request.Branches[1].Phone, secondBranch.Phone);
+        Assert.Equal(request.Branches[1].OperationModeId, secondBranch.OperationModeId);
+        Assert.Equal("America/Bogota", secondBranch.TimeZone);
+        Assert.True(secondBranch.IsActive);
+        Assert.False(secondBranch.UsesTables);
+        Assert.False(secondBranch.InventoryEnabled);
+        AssertDefaultPosSettings(secondBranch);
         var comboCategory = await setup.Categories.AsNoTracking().SingleAsync(category =>
             category.BusinessId == business.Id && category.Code == CategoryCodes.Combos);
         Assert.Equal("Combos", comboCategory.Name);
@@ -175,11 +204,23 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         Assert.Equal(DateTimeKind.Utc, business.CreatedAt.Kind);
         Assert.Equal(business.CreatedAt, business.UpdatedAt);
         var invalidBranch = NewBusiness(suffix: "invalid-branch");
-        invalidBranch.Branch.OperationModeId = (int)DeviceType.CashRegister;
+        invalidBranch.Branches[0].OperationModeId = (int)DeviceType.CashRegister;
         using var failedRegistration = await client.PostAsJsonAsync(BusinessesPath, invalidBranch);
         await ErrorHandlingTests.AssertApiError(failedRegistration, 422);
         Assert.Equal(1, await setup.Businesses.CountAsync());
-        Assert.Equal(1, await setup.Branches.CountAsync());
+        Assert.Equal(2, await setup.Branches.CountAsync());
+        Assert.Equal(1, await setup.Users.CountAsync());
+
+        var invalidSecondBranch = NewBusiness(suffix: "invalid-second-branch");
+        invalidSecondBranch.Branches.Add(new InitialBranchRequest
+        {
+            Name = "Sede inválida",
+            OperationModeId = (int)DeviceType.CashRegister
+        });
+        using var failedSecondBranch = await client.PostAsJsonAsync(BusinessesPath, invalidSecondBranch);
+        await ErrorHandlingTests.AssertApiError(failedSecondBranch, 422);
+        Assert.Equal(1, await setup.Businesses.CountAsync());
+        Assert.Equal(2, await setup.Branches.CountAsync());
         Assert.Equal(1, await setup.Users.CountAsync());
 
         await setup.Typologies.Where(item => item.Id == yopalId)
@@ -187,7 +228,7 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         using var inactiveLocation = await client.PostAsJsonAsync(BusinessesPath, NewBusiness(suffix: "inactive-location"));
         await ErrorHandlingTests.AssertApiError(inactiveLocation, 422);
         Assert.Equal(1, await setup.Businesses.CountAsync());
-        Assert.Equal(1, await setup.Branches.CountAsync());
+        Assert.Equal(2, await setup.Branches.CountAsync());
         Assert.Equal(1, await setup.Users.CountAsync());
         await setup.Typologies.Where(item => item.Id == yopalId)
             .ExecuteUpdateAsync(items => items.SetProperty(item => item.IsActive, true));
@@ -199,7 +240,7 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         var duplicateError = await ErrorHandlingTests.AssertApiError(duplicateAdministrator, 409);
         Assert.Equal("Usuario duplicado", duplicateError.GetProperty("title").GetString());
         Assert.Equal(1, await setup.Businesses.CountAsync());
-        Assert.Equal(1, await setup.Branches.CountAsync());
+        Assert.Equal(2, await setup.Branches.CountAsync());
         Assert.Equal(3, await setup.Roles.CountAsync());
         Assert.Equal(assignmentsBeforeFailure, await setup.RolePermissions.CountAsync());
         Assert.Equal(1, await setup.Users.CountAsync());
@@ -257,7 +298,8 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         Assert.Equal(explicitTimeZone.Id, (await ReadAsync<BranchResponse>(headerSelectedBranch, HttpStatusCode.OK)).Id);
         MiPosApiFactory.SetScopeHeader(client, "X-Business-Id", business.Id);
         var branches = await client.GetFromJsonAsync<ApiResponse<List<BranchResponse>>>(branchesPath);
-        Assert.Equal(new[] { branch.Id, firstBranch.Id }.Order(), branches!.Data!.Select(item => item.Id).Order());
+        Assert.Equal(new[] { firstBranch.Id, secondBranch.Id, branch.Id }.Order(),
+            branches!.Data!.Select(item => item.Id).Order());
 
         await using var concurrent = new MiPosDbContext(options);
         var current = await setup.Branches.SingleAsync(entity => entity.Id == branch.Id);
@@ -492,7 +534,7 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         new()
         {
             Name = "Mercado",
-            Branch = new InitialBranchRequest { Name = "Sede inicial" },
+            Branches = [new InitialBranchRequest { Name = "Sede inicial" }],
             Administrator = new InitialAdministratorRequest
             {
                 Username = $"admin@{suffix}", FirstName = "Ana", LastName = "Gómez", Email = $"admin-{suffix}@example.com",
