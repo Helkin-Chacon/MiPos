@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using MiPos.Domain.Entities.Catalog;
 using MiPos.Domain.Entities.Identity;
+using MiPos.Domain.Entities.Inventory;
 using MiPos.Domain.Entities.Organization;
 using MiPos.Domain.Entities.Typologies;
 
@@ -16,6 +17,8 @@ public interface IMiPosDbContext
     DbSet<Category> Categories { get; }
     DbSet<Product> Products { get; }
     DbSet<ComboComponent> ComboComponents { get; }
+    DbSet<ProductInventory> ProductInventories { get; }
+    DbSet<InventoryMovement> InventoryMovements { get; }
     DbSet<User> Users { get; }
     DbSet<Role> Roles { get; }
     DbSet<Permission> Permissions { get; }

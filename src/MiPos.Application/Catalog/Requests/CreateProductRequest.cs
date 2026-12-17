@@ -17,4 +17,6 @@ public class CreateProductRequest
 
     public bool IsSellable { get; set; } = true;
     public decimal? Price { get; set; }
+    public bool? TracksInventory { get; set; }
+    public decimal? InventoryQuantity { get; set; }
 }

@@ -231,12 +231,6 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(7,4)")
                         .HasColumnName("tax_rate");
 
-                    b.Property<bool>("TracksInventory")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false)
-                        .HasColumnName("tracks_inventory");
-
                     b.Property<int>("UnitOfMeasureId")
                         .HasColumnType("integer")
                         .HasColumnName("unit_of_measure_id");
@@ -536,6 +530,148 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("users", (string)null);
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.Inventory.InventoryMovement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("MovementTypeId")
+                        .HasColumnType("integer")
+                        .HasColumnName("movement_type_id");
+
+                    b.Property<DateTime>("OperationAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("operation_at");
+
+                    b.Property<decimal>("PreviousQuantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("previous_quantity");
+
+                    b.Property<Guid>("ProductInventoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_inventory_id");
+
+                    b.Property<decimal>("QuantityDelta")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("quantity_delta");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("varchar")
+                        .HasColumnName("reason");
+
+                    b.Property<decimal>("ResultingQuantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("resulting_quantity");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<long>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Id", "BusinessId")
+                        .IsUnique();
+
+                    b.HasIndex("BusinessId", "ProductInventoryId", "OperationAt");
+
+                    b.ToTable("inventory_movements", (string)null);
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.Inventory.ProductInventory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<decimal>("CurrentQuantity")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("current_quantity");
+
+                    b.Property<decimal?>("MinimumQuantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("minimum_quantity");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<decimal>("ReservedQuantity")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("reserved_quantity");
+
+                    b.Property<bool>("TracksInventory")
+                        .HasColumnType("boolean")
+                        .HasColumnName("tracks_inventory");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BusinessId", "BranchId", "ProductId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_product_inventory_business_branch_product");
+
+                    b.ToTable("product_inventory", (string)null);
                 });
 
             modelBuilder.Entity("MiPos.Domain.Entities.Organization.Branch", b =>
@@ -1277,6 +1413,65 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("fk_users_role_id");
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.Inventory.InventoryMovement", b =>
+                {
+                    b.HasOne("MiPos.Domain.Entities.Organization.Business", null)
+                        .WithMany()
+                        .HasForeignKey("BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_inventory_movements_business_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Typologies.Typology", null)
+                        .WithMany()
+                        .HasForeignKey("MovementTypeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_inventory_movements_movement_type_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Inventory.ProductInventory", null)
+                        .WithMany()
+                        .HasForeignKey("ProductInventoryId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_inventory_movements_product_inventory_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_inventory_movements_user_id");
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.Inventory.ProductInventory", b =>
+                {
+                    b.HasOne("MiPos.Domain.Entities.Organization.Business", null)
+                        .WithMany()
+                        .HasForeignKey("BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_product_inventory_business_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Organization.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_product_inventory_branch_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Catalog.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_product_inventory_product_id");
                 });
 
             modelBuilder.Entity("MiPos.Domain.Entities.Organization.Branch", b =>

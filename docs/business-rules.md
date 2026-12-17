@@ -578,10 +578,10 @@ implemented after the initial sales workflows.
 
 Inventory may be enabled or disabled per branch.
 
-Each product may independently indicate whether inventory
-tracking is required.
-
-Inventory balances are maintained per product and branch.
+Inventory tracking and balances are maintained per product and branch.
+Enabling tracking for the first time records the initial balance.
+Disabling tracking preserves the balance and its movement history.
+Catalog details such as the name and price remain shared by the business.
 
 The database supports:
 
@@ -609,7 +609,7 @@ The following rules require further definition before
 implementing inventory:
 
 - Stock deduction timing
-- Negative inventory policy
+- Negative inventory policy for automatic stock deductions
 - Product reservations
 - Combo component deductions
 - Ingredient and recipe management

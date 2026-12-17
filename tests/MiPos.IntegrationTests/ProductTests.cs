@@ -7,6 +7,9 @@ using MiPos.Api.Responses;
 using MiPos.Application.Catalog.Requests;
 using MiPos.Application.Catalog.Responses;
 using MiPos.Application.Common.Responses;
+using MiPos.Application.Inventory.Responses;
+using MiPos.Application.Organization.Requests;
+using MiPos.Application.Organization.Responses;
 using MiPos.Domain.Constants.Catalog;
 using MiPos.Domain.Constants.Identity;
 using MiPos.Domain.Entities.Organization;
@@ -268,6 +271,130 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
         var activeCombo = await ReadAsync<ComboResponse>(reactivatedCombo, HttpStatusCode.OK);
         Assert.True(activeCombo.Product.IsActive);
         Assert.Equal(new[] { tea.Id, coffee.Id }, activeCombo.Components.Select(item => item.ProductId));
+    }
+
+    [PostgresFact]
+    public async Task ProductInventoryTracksAndAdjustsStockIndependentlyInEachBranch()
+    {
+        var connection = Environment.GetEnvironmentVariable(ConnectionVariable)!;
+        Assert.StartsWith("mipos_test_", new NpgsqlConnectionStringBuilder(connection).Database);
+        var options = new DbContextOptionsBuilder<MiPosDbContext>().UseNpgsql(connection).Options;
+        await using var dbContext = new MiPosDbContext(options);
+        await dbContext.Database.MigrateAsync();
+
+        var administrator = new InitialAdministratorRequest
+        {
+            Username = $"inventory_{Guid.NewGuid():N}",
+            Password = Guid.NewGuid().ToString("N"),
+            FirstName = "Ana",
+            LastName = "Ruiz",
+            Email = "inventario@example.test"
+        };
+        var registration = await MiPosApiFactory.CreateBusinessService(dbContext).CreateBusinessAsync(
+            new CreateBusinessRequest
+            {
+                Name = "Prueba de inventario",
+                Branch = new InitialBranchRequest { Name = "Centro", InventoryEnabled = true },
+                Administrator = administrator
+            }, CancellationToken.None);
+
+        using var api = factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:DefaultConnection"] = connection })));
+        using var client = api.CreateClient();
+        await UserAdministrationTests.AuthorizeAsync(client, administrator.Username, administrator.Password);
+
+        using var branchCreated = await client.PostAsJsonAsync("/api/v1/branches", new
+        {
+            name = "Norte",
+            inventoryEnabled = true
+        });
+        var north = await ReadAsync<BranchResponse>(branchCreated, HttpStatusCode.Created);
+        var request = new CreateProductRequest
+        {
+            Name = "Café de inventario",
+            UnitOfMeasureId = (int)UnitOfMeasure.Unit,
+            IsSellable = false,
+            TracksInventory = true
+        };
+        using var missingBranch = await client.PostAsJsonAsync(ProductsPath, request);
+        await ErrorHandlingTests.AssertApiError(missingBranch, 422);
+
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", registration.BranchId);
+        using var missingQuantity = await client.PostAsJsonAsync(ProductsPath, request);
+        await ErrorHandlingTests.AssertApiError(missingQuantity, 422);
+        Assert.False(await dbContext.Products.AnyAsync(item => item.BusinessId == registration.BusinessId));
+
+        request.InventoryQuantity = 20;
+        using var created = await client.PostAsJsonAsync(ProductsPath, request);
+        var product = await ReadAsync<ProductResponse>(created, HttpStatusCode.Created);
+        Assert.True(product.TracksInventory);
+        Assert.Equal(20m, product.InventoryQuantity);
+        var productPath = $"{ProductsPath}/{product.Id}";
+        var movementsPath = $"/api/v1/inventory/{product.Id}/movements";
+
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", north.Id);
+        using var unconfigured = await client.GetAsync(productPath);
+        var unconfiguredStock = await ReadAsync<ProductResponse>(unconfigured, HttpStatusCode.OK);
+        Assert.False(unconfiguredStock.TracksInventory);
+        Assert.Null(unconfiguredStock.InventoryQuantity);
+
+        var update = new UpdateProductRequest
+        {
+            Name = product.Name,
+            UnitOfMeasureId = (int)UnitOfMeasure.Unit,
+            IsSellable = false,
+            IsActive = true,
+            TracksInventory = true,
+            InventoryQuantity = 8
+        };
+        using var configured = await client.PutAsJsonAsync(productPath, update);
+        Assert.Equal(8m, (await ReadAsync<ProductResponse>(configured, HttpStatusCode.OK)).InventoryQuantity);
+
+        update.TracksInventory = false;
+        update.InventoryQuantity = null;
+        using var disabled = await client.PutAsJsonAsync(productPath, update);
+        var disabledStock = await ReadAsync<ProductResponse>(disabled, HttpStatusCode.OK);
+        Assert.False(disabledStock.TracksInventory);
+        Assert.Equal(8m, disabledStock.InventoryQuantity);
+        using var disabledMovement = await client.PostAsJsonAsync(movementsPath,
+            new { movementTypeId = (int)InventoryMovementType.Outbound, quantity = 1 });
+        await ErrorHandlingTests.AssertApiError(disabledMovement, 422);
+
+        update.TracksInventory = true;
+        using var enabled = await client.PutAsJsonAsync(productPath, update);
+        Assert.Equal(8m, (await ReadAsync<ProductResponse>(enabled, HttpStatusCode.OK)).InventoryQuantity);
+
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", registration.BranchId);
+        using var unchanged = await client.GetAsync(productPath);
+        Assert.Equal(20m, (await ReadAsync<ProductResponse>(unchanged, HttpStatusCode.OK)).InventoryQuantity);
+
+        update.TracksInventory = null;
+        update.InventoryQuantity = 15;
+        using var adjusted = await client.PutAsJsonAsync(productPath, update);
+        Assert.Equal(15m, (await ReadAsync<ProductResponse>(adjusted, HttpStatusCode.OK)).InventoryQuantity);
+        using var invalidOutbound = await client.PostAsJsonAsync(movementsPath,
+            new { movementTypeId = (int)InventoryMovementType.Outbound, quantity = 16 });
+        await ErrorHandlingTests.AssertApiError(invalidOutbound, 422);
+        using var inbound = await client.PostAsJsonAsync(movementsPath,
+            new { movementTypeId = (int)InventoryMovementType.Inbound, quantity = 2 });
+        var entry = await ReadAsync<InventoryMovementResponse>(inbound, HttpStatusCode.Created);
+        Assert.Equal(17m, entry.ResultingQuantity);
+
+        using var balances = await client.GetAsync("/api/v1/inventory");
+        var balance = Assert.Single((await ReadAsync<PagedResponse<InventoryProductResponse>>(balances, HttpStatusCode.OK)).Items);
+        Assert.Equal(17m, balance.CurrentQuantity);
+
+        using var history = await client.GetAsync(movementsPath);
+        var movements = (await ReadAsync<PagedResponse<InventoryMovementResponse>>(history, HttpStatusCode.OK)).Items;
+        Assert.Collection(movements,
+            item => Assert.Equal((15m, 2m, 17m), (item.PreviousQuantity, item.QuantityDelta, item.ResultingQuantity)),
+            item => Assert.Equal((20m, -5m, 15m), (item.PreviousQuantity, item.QuantityDelta, item.ResultingQuantity)),
+            item => Assert.Equal((0m, 20m, 20m), (item.PreviousQuantity, item.QuantityDelta, item.ResultingQuantity)));
+        Assert.All(movements, item => Assert.Equal(registration.AdministratorId, item.UserId));
+
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", north.Id);
+        using var northInventory = await client.GetAsync(productPath);
+        Assert.Equal(8m, (await ReadAsync<ProductResponse>(northInventory, HttpStatusCode.OK)).InventoryQuantity);
     }
 
     private static CreateProductRequest NewProduct(Guid categoryId, string name, string? barcode = null) => new()

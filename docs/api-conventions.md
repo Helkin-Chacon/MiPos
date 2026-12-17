@@ -352,6 +352,37 @@ its exact barcode in the business selected by the header. The barcode is require
 and accepts up to 100 characters. The endpoint returns 404 when the
 business has no matching product.
 
+### Inventory by branch
+
+Product GET endpoints accept `X-Branch-Id` to include that branch's
+`tracksInventory` flag and `inventoryQuantity`. A product without a balance
+record returns `false` and `null`. POST and PUT accept the same fields. A
+request that changes an existing product's tracking or balance requires
+`X-Branch-Id`. On creation, the branch is also required if tracking is enabled
+or a quantity is supplied. The first activation requires an initial quantity,
+which can be zero. To change only the catalog, omit both fields.
+
+`inventoryQuantity` is an absolute balance. Entering 15 when the current
+balance is 20 records an adjustment of -5. Sending `tracksInventory: false`
+with the branch disables tracking and keeps the balance and history.
+Omit the quantity when disabling tracking. An existing balance is reused
+when tracking is reenabled without a quantity.
+
+The following endpoints require both `X-Business-Id` and `X-Branch-Id`.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/v1/inventory` | Paginated product balances and tracking flags for the branch. |
+| `GET /api/v1/inventory/{productId}/movements` | Paginated history, most recent first. |
+| `POST /api/v1/inventory/{productId}/movements` | Create a manual movement for a tracked product. Requires `CATALOG_ACCESS`. |
+
+Lists accept `page` and `pageSize`. Manual movements take `movementTypeId`,
+`quantity`, and optional `reason`. Use 29 for an inbound quantity to add,
+30 for an outbound quantity to subtract, or 31 for an adjustment to an
+absolute balance. Quantities use at most four decimal places, and manual
+movements must change the balance and leave it nonnegative. A concurrent
+change returns 409. The balance and movement are persisted together.
+
 ### Fixed combos
 
 `GET /api/v1/combos` lists combo products for the authenticated business

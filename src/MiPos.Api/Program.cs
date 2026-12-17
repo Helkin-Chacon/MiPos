@@ -14,6 +14,8 @@ using MiPos.Application.Catalog.Services;
 using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Identity.Interfaces;
 using MiPos.Application.Identity.Services;
+using MiPos.Application.Inventory.Interfaces;
+using MiPos.Application.Inventory.Services;
 using MiPos.Application.Organization.Interfaces;
 using MiPos.Application.Organization.Services;
 using MiPos.Application.Typologies.Interfaces;
@@ -122,6 +124,7 @@ builder.Services.AddScoped<IBusinessService, BusinessService>();
 builder.Services.AddScoped<IBranchService, BranchService>();
 builder.Services.AddScoped<ICategoryService, CategoryService>();
 builder.Services.AddScoped<IProductService, ProductService>();
+builder.Services.AddScoped<IInventoryService, InventoryService>();
 builder.Services.AddDbContext<IMiPosDbContext, MiPosDbContext>(options =>
 {
     var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");

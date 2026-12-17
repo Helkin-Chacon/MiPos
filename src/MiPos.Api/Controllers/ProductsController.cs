@@ -14,7 +14,7 @@ namespace MiPos.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/v1/products")]
-[OperationHeaders]
+[OperationHeaders(BranchHeader.Optional)]
 public class ProductsController(IProductService service, OperationContext operationContext) : ControllerBase
 {
     [HttpGet]
@@ -22,7 +22,7 @@ public class ProductsController(IProductService service, OperationContext operat
     public async Task<ActionResult<ApiResponse<PagedResponse<ProductResponse>>>> GetProducts(
         [FromQuery] ProductListRequest request, CancellationToken cancellationToken)
     {
-        var products = await service.GetProductsAsync(operationContext.RequireBusinessId(), request, cancellationToken);
+        var products = await service.GetProductsAsync(operationContext.RequireBusinessId(), operationContext.BranchId, request, cancellationToken);
         return Ok(new ApiResponse<PagedResponse<ProductResponse>> { Data = products });
     }
 
@@ -31,7 +31,7 @@ public class ProductsController(IProductService service, OperationContext operat
     public async Task<ActionResult<ApiResponse<ProductResponse>>> GetProductById(
         Guid productId, CancellationToken cancellationToken)
     {
-        var product = await service.GetProductAsync(operationContext.RequireBusinessId(), productId, cancellationToken);
+        var product = await service.GetProductAsync(operationContext.RequireBusinessId(), operationContext.BranchId, productId, cancellationToken);
         return Ok(new ApiResponse<ProductResponse> { Data = product });
     }
 
@@ -40,7 +40,7 @@ public class ProductsController(IProductService service, OperationContext operat
     public async Task<ActionResult<ApiResponse<ProductResponse>>> GetProductByBarcode(
         [FromQuery, Required, StringLength(100)] string barcode, CancellationToken cancellationToken)
     {
-        var product = await service.GetProductByBarcodeAsync(operationContext.RequireBusinessId(), barcode, cancellationToken);
+        var product = await service.GetProductByBarcodeAsync(operationContext.RequireBusinessId(), operationContext.BranchId, barcode, cancellationToken);
         return Ok(new ApiResponse<ProductResponse> { Data = product });
     }
 
@@ -50,7 +50,7 @@ public class ProductsController(IProductService service, OperationContext operat
     public async Task<ActionResult<ApiResponse<ProductResponse>>> CreateProduct(
         CreateProductRequest request, CancellationToken cancellationToken)
     {
-        var product = await service.CreateProductAsync(operationContext.RequireBusinessId(), request, cancellationToken);
+        var product = await service.CreateProductAsync(operationContext.RequireBusinessId(), operationContext.BranchId, request, cancellationToken);
         return CreatedAtAction(nameof(GetProductById), new { productId = product.Id },
             new ApiResponse<ProductResponse> { Data = product });
     }
@@ -61,7 +61,7 @@ public class ProductsController(IProductService service, OperationContext operat
     public async Task<ActionResult<ApiResponse<ProductResponse>>> UpdateProduct(
         Guid productId, UpdateProductRequest request, CancellationToken cancellationToken)
     {
-        var product = await service.UpdateProductAsync(operationContext.RequireBusinessId(), productId, request, cancellationToken);
+        var product = await service.UpdateProductAsync(operationContext.RequireBusinessId(), operationContext.BranchId, productId, request, cancellationToken);
         return Ok(new ApiResponse<ProductResponse> { Data = product });
     }
 }

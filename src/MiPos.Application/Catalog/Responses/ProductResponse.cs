@@ -13,6 +13,8 @@ public class ProductResponse
     public bool IsSellable { get; set; }
     public bool IsActive { get; set; }
     public decimal? Price { get; set; }
+    public bool TracksInventory { get; set; }
+    public decimal? InventoryQuantity { get; set; }
     public string CurrencyCode { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

@@ -258,7 +258,6 @@ Table products {
   image_path varchar [note: 'Local resource backed up with the database']
   unit_of_measure_id integer [not null, note: 'UNIT_OF_MEASURE']
   price decimal(18,4) [note: 'Current sale price in the business currency; required for sellable products']
-  tracks_inventory boolean [not null, default: false]
   is_sellable boolean [not null, default: true]
   tax_code varchar
   tax_rate decimal(7,4) [note: 'Null: inherits fiscal settings; zero: zero rate']
@@ -602,6 +601,7 @@ Table product_inventory {
   business_id uuid [not null]
   product_id uuid [not null]
   branch_id uuid [not null]
+  tracks_inventory boolean [not null, note: 'Whether the product is tracked in this branch']
   current_quantity decimal(18,4) [not null, default: 0, note: 'Balance updated transactionally from movements']
   reserved_quantity decimal(18,4) [not null, default: 0]
   minimum_quantity decimal(18,4)
@@ -611,7 +611,7 @@ Table product_inventory {
 
   indexes {
     (id, business_id) [unique]
-    (business_id, product_id, branch_id) [unique]
+    (business_id, branch_id, product_id) [unique]
   }
 }
 

@@ -5,47 +5,56 @@ using MiPos.Application.Catalog.Responses;
 using MiPos.Application.Common.Exceptions;
 using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Common.Responses;
+using MiPos.Application.Inventory.Interfaces;
 using MiPos.Domain.Constants.Catalog;
 using MiPos.Domain.Entities.Catalog;
 using MiPos.Domain.Enums.Typologies;
 
 namespace MiPos.Application.Catalog.Services;
 
-public class ProductService(IMiPosDbContext dbContext, ICategoryService categoryService) : IProductService
+public class ProductService(IMiPosDbContext dbContext, ICategoryService categoryService, IInventoryService inventoryService)
+    : IProductService
 {
     private const decimal MaximumDecimalValue = 99999999999999.9999m;
 
     #region Single Products
 
-    public Task<PagedResponse<ProductResponse>> GetProductsAsync(Guid businessId, ProductListRequest request, CancellationToken cancellationToken) => ListProductsAsync(BusinessProducts(businessId), request, cancellationToken);
+    public Task<PagedResponse<ProductResponse>> GetProductsAsync(Guid businessId, Guid? branchId, ProductListRequest request, CancellationToken cancellationToken) =>
+        ListProductsAsync(BusinessProducts(businessId), request, cancellationToken, branchId);
 
-    public async Task<ProductResponse> GetProductAsync(Guid businessId, Guid productId, CancellationToken cancellationToken)
+    public async Task<ProductResponse> GetProductAsync(Guid businessId, Guid? branchId, Guid productId, CancellationToken cancellationToken)
     {
         var query = BusinessProducts(businessId).AsNoTracking().Where(product => product.Id == productId);
-        return await ProjectProducts(query).SingleOrDefaultAsync(cancellationToken) ?? throw ProductNotFound();
+        return await ProjectProducts(query, branchId).SingleOrDefaultAsync(cancellationToken) ?? throw ProductNotFound();
     }
 
-    public async Task<ProductResponse> GetProductByBarcodeAsync(Guid businessId, string barcode, CancellationToken cancellationToken)
+    public async Task<ProductResponse> GetProductByBarcodeAsync(Guid businessId, Guid? branchId, string barcode, CancellationToken cancellationToken)
     {
         var normalizedBarcode = barcode.Trim();
         var query = BusinessProducts(businessId).AsNoTracking().Where(product => product.Barcode == normalizedBarcode);
-        return await ProjectProducts(query).SingleOrDefaultAsync(cancellationToken)
+        return await ProjectProducts(query, branchId).SingleOrDefaultAsync(cancellationToken)
             ?? throw new NotFoundException("Producto no encontrado", "No existe un producto con ese código de barras.");
     }
 
-    public async Task<ProductResponse> CreateProductAsync(Guid businessId, CreateProductRequest request, CancellationToken cancellationToken)
+    public async Task<ProductResponse> CreateProductAsync(Guid businessId, Guid? branchId, CreateProductRequest request, CancellationToken cancellationToken)
     {
         var productTypeId = request.ProductTypeId ?? (int)ProductType.Product;
         await ValidateProductAsync(businessId, request, productTypeId, null, cancellationToken);
         var product = NewProduct(businessId, request, productTypeId);
 
         dbContext.Products.Add(product);
+        if (request.TracksInventory == true || request.InventoryQuantity.HasValue)
+        {
+            await inventoryService.UpdateProductInventoryAsync(product, branchId, request.TracksInventory,
+                request.InventoryQuantity, cancellationToken);
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
-        return await GetProductAsync(businessId, product.Id, cancellationToken);
+        return await GetProductAsync(businessId, branchId, product.Id, cancellationToken);
     }
 
     public async Task<ProductResponse> UpdateProductAsync(
-        Guid businessId, Guid productId, UpdateProductRequest request, CancellationToken cancellationToken)
+        Guid businessId, Guid? branchId, Guid productId, UpdateProductRequest request, CancellationToken cancellationToken)
     {
         var product = await BusinessProducts(businessId).SingleOrDefaultAsync(item => item.Id == productId, cancellationToken)
             ?? throw ProductNotFound();
@@ -69,8 +78,10 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
         product.UpdatedAt = DateTime.UtcNow;
         product.Version++;
 
+        await inventoryService.UpdateProductInventoryAsync(product, branchId, request.TracksInventory,
+            request.InventoryQuantity, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
-        return await GetProductAsync(businessId, product.Id, cancellationToken);
+        return await GetProductAsync(businessId, branchId, product.Id, cancellationToken);
     }
 
     private async Task ValidateProductAsync(
@@ -257,7 +268,8 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
         };
     }
 
-    private async Task<PagedResponse<ProductResponse>> ListProductsAsync(IQueryable<Product> query, ProductListRequest request, CancellationToken cancellationToken)
+    private async Task<PagedResponse<ProductResponse>> ListProductsAsync(IQueryable<Product> query,
+        ProductListRequest request, CancellationToken cancellationToken, Guid? branchId = null)
     {
         query = query.AsNoTracking();
         if (request.CategoryId is Guid categoryId)
@@ -282,7 +294,7 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
         return new PagedResponse<ProductResponse>
         {
             Items = offset < count
-                ? await ProjectProducts(products.Skip((int)offset).Take(request.PageSize)).ToListAsync(cancellationToken)
+                ? await ProjectProducts(products.Skip((int)offset).Take(request.PageSize), branchId).ToListAsync(cancellationToken)
                 : [],
             Page = request.Page,
             PageSize = request.PageSize,
@@ -303,9 +315,13 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
     private IQueryable<Product> BusinessProducts(Guid businessId) =>
         dbContext.Products.Where(product => product.BusinessId == businessId && product.DeletedAt == null);
 
-    private IQueryable<ProductResponse> ProjectProducts(IQueryable<Product> products) =>
+    private IQueryable<ProductResponse> ProjectProducts(IQueryable<Product> products, Guid? branchId = null) =>
         from product in products
         join business in dbContext.Businesses.AsNoTracking() on product.BusinessId equals business.Id
+        join inventory in dbContext.ProductInventories.AsNoTracking().Where(item => item.BranchId == branchId)
+            on new { ProductId = product.Id, product.BusinessId } equals new { inventory.ProductId, inventory.BusinessId }
+            into inventories
+        from balance in inventories.DefaultIfEmpty()
         orderby product.Name, product.Id
         select new ProductResponse
         {
@@ -320,6 +336,8 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
             IsSellable = product.IsSellable,
             IsActive = product.IsActive,
             Price = product.Price,
+            TracksInventory = balance != null && balance.TracksInventory,
+            InventoryQuantity = balance == null ? null : balance.CurrentQuantity,
             CurrencyCode = business.CurrencyCode,
             CreatedAt = product.CreatedAt,
             UpdatedAt = product.UpdatedAt
