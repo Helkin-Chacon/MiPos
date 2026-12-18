@@ -5,7 +5,7 @@ public class ProductInventory
     public Guid Id { get; set; }
     public Guid BusinessId { get; set; }
     public Guid ProductId { get; set; }
-    public Guid BranchId { get; set; }
+    public Guid? BranchId { get; set; }
     public bool TracksInventory { get; set; }
     public decimal CurrentQuantity { get; set; }
     public decimal ReservedQuantity { get; set; }

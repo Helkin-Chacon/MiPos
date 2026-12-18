@@ -325,7 +325,7 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         var business = await MiPosApiFactory.CreateBusinessService(database).CreateBusinessAsync(new CreateBusinessRequest
         {
             Name = code,
-            Branch = new InitialBranchRequest { Name = "Principal" },
+            Branches = [new InitialBranchRequest { Name = "Principal" }],
             Administrator = new InitialAdministratorRequest
             {
                 Username = $"admin-{code}", FirstName = "Ana", LastName = "Ruiz", Email = $"admin-{code}@example.com", Password = password

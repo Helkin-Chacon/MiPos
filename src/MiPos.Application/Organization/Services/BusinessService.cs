@@ -30,6 +30,11 @@ public class BusinessService(IMiPosDbContext dbContext,
 
     public async Task<CreateBusinessResponse> CreateBusinessAsync(CreateBusinessRequest request, CancellationToken cancellationToken)
     {
+        if (request.Branches is not { Count: > 0 } || request.Branches.Any(branch => branch is null))
+        {
+            throw new BusinessValidationException("Sedes requeridas", "Incluye al menos una sede y completa los datos de cada sede.");
+        }
+
         await using var transaction = await dbContext.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
         var now = DateTime.UtcNow;
         var business = new Business
@@ -40,6 +45,8 @@ public class BusinessService(IMiPosDbContext dbContext,
             Email = request.Email,
             LegalName = request.LegalName,
             TaxIdentification = request.TaxIdentification,
+            InventoryMode = request.InventoryMode,
+            PriceMode = request.PriceMode,
             CountryCode = "CO",
             CurrencyCode = "COP",
             TimeZone = "America/Bogota",
@@ -62,19 +69,24 @@ public class BusinessService(IMiPosDbContext dbContext,
             ?? throw new BusinessValidationException("Ubicación inicial no disponible",
                 "El catálogo debe incluir el departamento de Casanare y el municipio de Yopal.");
 
-        var branch = await branchService.CreateBranchAsync(business.Id, new CreateBranchRequest
+        var branchIds = new List<Guid>(request.Branches.Count);
+        foreach (var branchRequest in request.Branches)
         {
-            Name = request.Branch.Name,
-            DepartmentId = location.DepartmentId,
-            MunicipalityId = location.MunicipalityId,
-            Address = request.Branch.Address,
-            Phone = request.Branch.Phone,
-            OperationModeId = request.Branch.OperationModeId,
-            UsesTables = request.Branch.UsesTables,
-            InventoryEnabled = request.Branch.InventoryEnabled,
-            TimeZone = business.TimeZone,
-            IsActive = true
-        }, cancellationToken);
+            var branch = await branchService.CreateBranchAsync(business.Id, new CreateBranchRequest
+            {
+                Name = branchRequest.Name,
+                DepartmentId = location.DepartmentId,
+                MunicipalityId = location.MunicipalityId,
+                Address = branchRequest.Address,
+                Phone = branchRequest.Phone,
+                OperationModeId = branchRequest.OperationModeId,
+                UsesTables = branchRequest.UsesTables,
+                TableCount = branchRequest.TableCount,
+                TimeZone = business.TimeZone,
+                IsActive = true
+            }, cancellationToken);
+            branchIds.Add(branch.Id);
+        }
 
         var normalizedUsername = User.NormalizeUsername(request.Administrator.Username);
         if (await dbContext.Users.AnyAsync(user => user.NormalizedUsername == normalizedUsername, cancellationToken))
@@ -110,8 +122,11 @@ public class BusinessService(IMiPosDbContext dbContext,
         await transaction.CommitAsync(cancellationToken);
         return new CreateBusinessResponse
         {
+            InventoryMode = business.InventoryMode,
+            PriceMode = business.PriceMode,
             BusinessId = business.Id,
-            BranchId = branch.Id,
+            BranchId = branchIds[0],
+            BranchIds = branchIds,
             AdministratorId = administrator.Id
         };
     }
@@ -127,6 +142,8 @@ public class BusinessService(IMiPosDbContext dbContext,
         business.TaxIdentification = request.TaxIdentification;
         business.LogoPath = request.LogoPath;
         business.Email = request.Email;
+        business.InventoryMode = request.InventoryMode ?? business.InventoryMode;
+        business.PriceMode = request.PriceMode ?? business.PriceMode;
         business.IsActive = request.IsActive;
         business.UpdatedAt = DateTime.UtcNow;
         business.Version++;
@@ -144,6 +161,8 @@ public class BusinessService(IMiPosDbContext dbContext,
             Email = business.Email,
             LegalName = business.LegalName,
             TaxIdentification = business.TaxIdentification,
+            InventoryMode = business.InventoryMode,
+            PriceMode = business.PriceMode,
             CountryCode = business.CountryCode,
             CurrencyCode = business.CurrencyCode,
             TimeZone = business.TimeZone,

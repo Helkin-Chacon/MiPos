@@ -8,6 +8,7 @@ using MiPos.Domain.Entities.Catalog;
 using MiPos.Domain.Entities.Identity;
 using MiPos.Domain.Entities.Inventory;
 using MiPos.Domain.Entities.Organization;
+using MiPos.Domain.Entities.RestaurantTables;
 using MiPos.Domain.Entities.Typologies;
 using MiPos.Infrastructure.Persistence.Configurations;
 using Npgsql;
@@ -20,8 +21,10 @@ public class MiPosDbContext(DbContextOptions<MiPosDbContext> options)
     public DbSet<Typology> Typologies => Set<Typology>();
     public DbSet<Business> Businesses => Set<Business>();
     public DbSet<Branch> Branches => Set<Branch>();
+    public DbSet<RestaurantTable> RestaurantTables => Set<RestaurantTable>();
     public DbSet<Category> Categories => Set<Category>();
     public DbSet<Product> Products => Set<Product>();
+    public DbSet<ProductBranchPrice> ProductBranchPrices => Set<ProductBranchPrice>();
     public DbSet<ComboComponent> ComboComponents => Set<ComboComponent>();
     public DbSet<ProductInventory> ProductInventories => Set<ProductInventory>();
     public DbSet<InventoryMovement> InventoryMovements => Set<InventoryMovement>();
@@ -65,6 +68,7 @@ public class MiPosDbContext(DbContextOptions<MiPosDbContext> options)
                     throw new ConflictException("Usuario duplicado", "Ese nombre de usuario ya está en uso.");
                 case CategoryConfiguration.BusinessCodeIndexName:
                     throw new ConflictException("Categoría duplicada", "Ese código de categoría ya está en uso.");
+                case ProductInventoryConfiguration.BusinessProductIndexName:
                 case ProductInventoryConfiguration.BusinessBranchProductIndexName:
                     throw new ConflictException("Inventario actualizado", "Vuelve a cargar el inventario antes de guardar.");
                 case ProductConfiguration.BusinessBarcodeIndexName:

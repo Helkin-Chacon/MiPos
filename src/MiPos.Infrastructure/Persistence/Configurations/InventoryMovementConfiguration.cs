@@ -21,6 +21,7 @@ internal class InventoryMovementConfiguration : IEntityTypeConfiguration<Invento
         builder.Property(item => item.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(item => item.BusinessId).HasColumnName("business_id");
         builder.Property(item => item.ProductInventoryId).HasColumnName("product_inventory_id");
+        builder.Property(item => item.BranchId).HasColumnName("branch_id");
         builder.Property(item => item.UserId).HasColumnName("user_id");
         builder.Property(item => item.MovementTypeId).HasColumnName("movement_type_id");
         builder.Property(item => item.QuantityDelta).HasColumnName("quantity_delta").HasPrecision(18, 4);
@@ -37,6 +38,9 @@ internal class InventoryMovementConfiguration : IEntityTypeConfiguration<Invento
         builder.HasOne<ProductInventory>().WithMany().HasForeignKey(item => new { item.ProductInventoryId, item.BusinessId })
             .HasPrincipalKey(inventory => new { inventory.Id, inventory.BusinessId })
             .OnDelete(DeleteBehavior.NoAction).HasConstraintName("fk_inventory_movements_product_inventory_id");
+        builder.HasOne<Branch>().WithMany().HasForeignKey(item => new { item.BranchId, item.BusinessId })
+            .HasPrincipalKey(branch => new { branch.Id, branch.BusinessId })
+            .OnDelete(DeleteBehavior.NoAction).HasConstraintName("fk_inventory_movements_branch_id");
         builder.HasOne<User>().WithMany().HasForeignKey(item => new { item.UserId, item.BusinessId })
             .HasPrincipalKey(user => new { user.Id, user.BusinessId })
             .OnDelete(DeleteBehavior.NoAction).HasConstraintName(UserConstraintName);

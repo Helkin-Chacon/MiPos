@@ -108,7 +108,7 @@ public class RolesAndPermissionsTests(MiPosApiFactory factory) : IClassFixture<M
         var created = await service.CreateBusinessAsync(new CreateBusinessRequest
         {
             Name = "Negocio nuevo",
-            Branch = new InitialBranchRequest { Name = "Principal" },
+            Branches = [new InitialBranchRequest { Name = "Principal" }],
             Administrator = new InitialAdministratorRequest
             {
                 Username = "admin", FirstName = "Ana", LastName = "Gómez", Email = "admin@example.com",

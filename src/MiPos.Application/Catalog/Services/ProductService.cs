@@ -6,13 +6,16 @@ using MiPos.Application.Common.Exceptions;
 using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Common.Responses;
 using MiPos.Application.Inventory.Interfaces;
+using MiPos.Application.Organization.Interfaces;
 using MiPos.Domain.Constants.Catalog;
 using MiPos.Domain.Entities.Catalog;
+using MiPos.Domain.Enums.Organization;
 using MiPos.Domain.Enums.Typologies;
 
 namespace MiPos.Application.Catalog.Services;
 
-public class ProductService(IMiPosDbContext dbContext, ICategoryService categoryService, IInventoryService inventoryService)
+public class ProductService(IMiPosDbContext dbContext, ICategoryService categoryService, IInventoryService inventoryService,
+    IBranchService branchService)
     : IProductService
 {
     private const decimal MaximumDecimalValue = 99999999999999.9999m;
@@ -43,6 +46,7 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
         var product = NewProduct(businessId, request, productTypeId);
 
         dbContext.Products.Add(product);
+        await SavePriceAsync(product, branchId, request.Price, cancellationToken);
         if (request.TracksInventory == true || request.InventoryQuantity.HasValue)
         {
             await inventoryService.UpdateProductInventoryAsync(product, branchId, request.TracksInventory,
@@ -73,7 +77,7 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
         product.UnitOfMeasureId = request.UnitOfMeasureId;
         product.Barcode = NormalizeOptional(request.Barcode);
         product.IsSellable = request.IsSellable;
-        product.Price = request.Price;
+        await SavePriceAsync(product, branchId, request.Price, cancellationToken);
         product.IsActive = request.IsActive;
         product.UpdatedAt = DateTime.UtcNow;
         product.Version++;
@@ -104,13 +108,13 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
 
     #region Combos
 
-    public Task<PagedResponse<ProductResponse>> GetCombosAsync(Guid businessId, ProductListRequest request, CancellationToken cancellationToken) =>
-        ListProductsAsync(BusinessCombos(businessId), request, cancellationToken);
+    public Task<PagedResponse<ProductResponse>> GetCombosAsync(Guid businessId, Guid? branchId, ProductListRequest request, CancellationToken cancellationToken) =>
+        ListProductsAsync(BusinessCombos(businessId), request, cancellationToken, branchId);
 
-    public async Task<ComboResponse> GetComboAsync(Guid businessId, Guid comboId, CancellationToken cancellationToken)
+    public async Task<ComboResponse> GetComboAsync(Guid businessId, Guid? branchId, Guid comboId, CancellationToken cancellationToken)
     {
         var query = BusinessCombos(businessId).AsNoTracking().Where(product => product.Id == comboId);
-        var product = await ProjectProducts(query).SingleOrDefaultAsync(cancellationToken)
+        var product = await ProjectProducts(query, branchId).SingleOrDefaultAsync(cancellationToken)
             ?? throw ComboNotFound();
 
         var components = await (
@@ -129,18 +133,19 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
         return new ComboResponse { Product = product, Components = components };
     }
 
-    public async Task<ComboResponse> CreateComboAsync(Guid businessId, CreateComboRequest request, CancellationToken cancellationToken)
+    public async Task<ComboResponse> CreateComboAsync(Guid businessId, Guid? branchId, CreateComboRequest request, CancellationToken cancellationToken)
     {
         var productRequest = await ValidateComboAsync(businessId, request, cancellationToken);
         var combo = NewProduct(businessId, productRequest, (int)ProductType.Product);
         var components = await BuildComboComponentsAsync(combo, request, combo.CreatedAt, cancellationToken);
         dbContext.Products.Add(combo);
+        await SavePriceAsync(combo, branchId, productRequest.Price, cancellationToken);
         dbContext.ComboComponents.AddRange(components);
         await dbContext.SaveChangesAsync(cancellationToken);
-        return await GetComboAsync(businessId, combo.Id, cancellationToken);
+        return await GetComboAsync(businessId, branchId, combo.Id, cancellationToken);
     }
 
-    public async Task<ComboResponse> UpdateComboAsync(Guid businessId, Guid comboId, UpdateComboRequest request, CancellationToken cancellationToken)
+    public async Task<ComboResponse> UpdateComboAsync(Guid businessId, Guid? branchId, Guid comboId, UpdateComboRequest request, CancellationToken cancellationToken)
     {
         var combo = await BusinessCombos(businessId).SingleOrDefaultAsync(
             product => product.Id == comboId, cancellationToken)
@@ -170,13 +175,13 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
         dbContext.ComboComponents.RemoveRange(existing.Values);
         combo.Name = productRequest.Name.Trim();
         combo.Description = NormalizeOptional(productRequest.Description);
-        combo.Price = productRequest.Price;
+        await SavePriceAsync(combo, branchId, productRequest.Price, cancellationToken);
         combo.IsActive = request.IsActive;
         combo.UpdatedAt = now;
         combo.Version++;
 
         await dbContext.SaveChangesAsync(cancellationToken);
-        return await GetComboAsync(businessId, comboId, cancellationToken);
+        return await GetComboAsync(businessId, branchId, comboId, cancellationToken);
     }
 
     private async Task<CreateProductRequest> ValidateComboAsync(
@@ -262,7 +267,6 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
             UnitOfMeasureId = request.UnitOfMeasureId,
             Barcode = NormalizeOptional(request.Barcode),
             IsSellable = request.IsSellable,
-            Price = request.Price,
             CreatedAt = now,
             UpdatedAt = now
         };
@@ -318,10 +322,15 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
     private IQueryable<ProductResponse> ProjectProducts(IQueryable<Product> products, Guid? branchId = null) =>
         from product in products
         join business in dbContext.Businesses.AsNoTracking() on product.BusinessId equals business.Id
-        join inventory in dbContext.ProductInventories.AsNoTracking().Where(item => item.BranchId == branchId)
-            on new { ProductId = product.Id, product.BusinessId } equals new { inventory.ProductId, inventory.BusinessId }
-            into inventories
-        from balance in inventories.DefaultIfEmpty()
+        from balance in dbContext.ProductInventories.AsNoTracking()
+            .Where(item => item.ProductId == product.Id && item.BusinessId == product.BusinessId &&
+                (business.InventoryMode == InventoryMode.Shared
+                    ? item.BranchId == null
+                    : branchId != null && item.BranchId == branchId))
+            .DefaultIfEmpty()
+        join price in dbContext.ProductBranchPrices.AsNoTracking().Where(item => item.BranchId == branchId)
+            on new { ProductId = product.Id, product.BusinessId } equals new { price.ProductId, price.BusinessId } into prices
+        from branchPrice in prices.DefaultIfEmpty()
         orderby product.Name, product.Id
         select new ProductResponse
         {
@@ -335,9 +344,9 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
             Barcode = product.Barcode,
             IsSellable = product.IsSellable,
             IsActive = product.IsActive,
-            Price = product.Price,
+            Price = business.PriceMode == PriceMode.Shared ? product.Price : branchPrice == null ? null : branchPrice.Price,
             TracksInventory = balance != null && balance.TracksInventory,
-            InventoryQuantity = balance == null ? null : balance.CurrentQuantity,
+            InventoryQuantity = balance != null ? balance.CurrentQuantity : null,
             CurrencyCode = business.CurrencyCode,
             CreatedAt = product.CreatedAt,
             UpdatedAt = product.UpdatedAt
@@ -380,9 +389,58 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
                     "Ingresa un precio positivo con hasta 14 dígitos enteros y hasta 4 decimales.");
             }
         }
-        else if (request.IsSellable)
+    }
+
+    private async Task SavePriceAsync(Product product, Guid? branchId, decimal? price, CancellationToken cancellationToken)
+    {
+        var mode = await dbContext.Businesses.Where(business => business.Id == product.BusinessId)
+            .Select(business => business.PriceMode).SingleAsync(cancellationToken);
+        if (mode == PriceMode.Shared)
         {
-            throw new BusinessValidationException("Precio requerido", "Ingresa un precio para el producto vendible.");
+            if (product.IsSellable && price is null)
+            {
+                throw new BusinessValidationException("Precio requerido", "Ingresa un precio para el producto vendible.");
+            }
+
+            product.Price = price;
+            return;
+        }
+
+        if (branchId is not Guid selectedBranch)
+        {
+            if (price is not null)
+            {
+                throw new BusinessValidationException("Sede requerida", "Selecciona una sede para guardar su precio.");
+            }
+
+            return;
+        }
+
+        await branchService.FindBranchAsync(product.BusinessId, selectedBranch, cancellationToken);
+        var branchPrice = await dbContext.ProductBranchPrices.SingleOrDefaultAsync(item =>
+            item.BusinessId == product.BusinessId && item.ProductId == product.Id && item.BranchId == selectedBranch,
+            cancellationToken);
+
+        if (price is decimal amount)
+        {
+            if (branchPrice is null)
+            {
+                dbContext.ProductBranchPrices.Add(new ProductBranchPrice
+                {
+                    BusinessId = product.BusinessId,
+                    ProductId = product.Id,
+                    BranchId = selectedBranch,
+                    Price = amount
+                });
+            }
+            else
+            {
+                branchPrice.Price = amount;
+            }
+        }
+        else if (branchPrice is not null)
+        {
+            dbContext.ProductBranchPrices.Remove(branchPrice);
         }
     }
 

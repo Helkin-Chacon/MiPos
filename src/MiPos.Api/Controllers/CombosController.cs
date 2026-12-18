@@ -18,18 +18,18 @@ public class CombosController(IProductService service, IRequestContext requestCo
     [HttpGet]
     [EndpointName("GetCombos")]
     public async Task<ActionResult<ApiResponse<PagedResponse<ProductResponse>>>> GetCombos(
-        [FromQuery] ProductListRequest request, CancellationToken cancellationToken)
+        [FromQuery] ProductListRequest request, [FromHeader(Name = "X-Branch-Id")] Guid? branchId, CancellationToken cancellationToken)
     {
-        var combos = await service.GetCombosAsync(requestContext.BusinessId, request, cancellationToken);
+        var combos = await service.GetCombosAsync(requestContext.BusinessId, branchId, request, cancellationToken);
         return Ok(new ApiResponse<PagedResponse<ProductResponse>> { Data = combos });
     }
 
     [HttpGet("{comboId:guid}")]
     [EndpointName("GetComboById")]
     public async Task<ActionResult<ApiResponse<ComboResponse>>> GetComboById(
-        Guid comboId, CancellationToken cancellationToken)
+        Guid comboId, [FromHeader(Name = "X-Branch-Id")] Guid? branchId, CancellationToken cancellationToken)
     {
-        var combo = await service.GetComboAsync(requestContext.BusinessId, comboId, cancellationToken);
+        var combo = await service.GetComboAsync(requestContext.BusinessId, branchId, comboId, cancellationToken);
         return Ok(new ApiResponse<ComboResponse> { Data = combo });
     }
 
@@ -37,9 +37,9 @@ public class CombosController(IProductService service, IRequestContext requestCo
     [HttpPost]
     [EndpointName("CreateCombo")]
     public async Task<ActionResult<ApiResponse<ComboResponse>>> CreateCombo(
-        CreateComboRequest request, CancellationToken cancellationToken)
+        CreateComboRequest request, [FromHeader(Name = "X-Branch-Id")] Guid? branchId, CancellationToken cancellationToken)
     {
-        var combo = await service.CreateComboAsync(requestContext.BusinessId, request, cancellationToken);
+        var combo = await service.CreateComboAsync(requestContext.BusinessId, branchId, request, cancellationToken);
         return CreatedAtAction(nameof(GetComboById), new { comboId = combo.Product.Id },
             new ApiResponse<ComboResponse> { Data = combo });
     }
@@ -48,9 +48,9 @@ public class CombosController(IProductService service, IRequestContext requestCo
     [HttpPut("{comboId:guid}")]
     [EndpointName("UpdateCombo")]
     public async Task<ActionResult<ApiResponse<ComboResponse>>> UpdateCombo(
-        Guid comboId, UpdateComboRequest request, CancellationToken cancellationToken)
+        Guid comboId, UpdateComboRequest request, [FromHeader(Name = "X-Branch-Id")] Guid? branchId, CancellationToken cancellationToken)
     {
-        var combo = await service.UpdateComboAsync(requestContext.BusinessId, comboId, request, cancellationToken);
+        var combo = await service.UpdateComboAsync(requestContext.BusinessId, branchId, comboId, request, cancellationToken);
         return Ok(new ApiResponse<ComboResponse> { Data = combo });
     }
 }

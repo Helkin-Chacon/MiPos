@@ -11,6 +11,8 @@ internal class BusinessConfiguration : IEntityTypeConfiguration<Business>
         builder.ToTable("businesses");
         builder.HasKey(entity => entity.Id);
 
+        builder.Property(entity => entity.InventoryMode).HasColumnName("inventory_mode");
+        builder.Property(entity => entity.PriceMode).HasColumnName("price_mode");
         builder.Property(entity => entity.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(entity => entity.Name).HasColumnName("name").HasColumnType("varchar").IsRequired();
         builder.Property(entity => entity.LogoPath).HasColumnName("logo_path").HasColumnType("varchar(500)").HasMaxLength(500);

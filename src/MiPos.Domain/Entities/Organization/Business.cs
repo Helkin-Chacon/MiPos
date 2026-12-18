@@ -1,7 +1,12 @@
+using MiPos.Domain.Enums.Organization;
+
 namespace MiPos.Domain.Entities.Organization;
 
 public class Business
 {
+    public InventoryMode InventoryMode { get; set; }
+    public PriceMode PriceMode { get; set; }
+
     public Guid Id { get; set; }
     public required string Name { get; set; }
     public string? LogoPath { get; set; }

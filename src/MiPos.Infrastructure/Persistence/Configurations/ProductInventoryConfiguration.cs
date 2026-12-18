@@ -8,6 +8,7 @@ namespace MiPos.Infrastructure.Persistence.Configurations;
 
 internal class ProductInventoryConfiguration : IEntityTypeConfiguration<ProductInventory>
 {
+    internal const string BusinessProductIndexName = "ux_product_inventory_business_product_shared";
     internal const string BusinessBranchProductIndexName = "ux_product_inventory_business_branch_product";
 
     public void Configure(EntityTypeBuilder<ProductInventory> builder)
@@ -16,7 +17,9 @@ internal class ProductInventoryConfiguration : IEntityTypeConfiguration<ProductI
         builder.HasKey(item => item.Id);
         builder.HasAlternateKey(item => new { item.Id, item.BusinessId });
         builder.HasIndex(item => new { item.BusinessId, item.BranchId, item.ProductId })
-            .IsUnique().HasDatabaseName(BusinessBranchProductIndexName);
+            .IsUnique().HasFilter("branch_id IS NOT NULL").HasDatabaseName(BusinessBranchProductIndexName);
+        builder.HasIndex(item => new { item.BusinessId, item.ProductId })
+            .IsUnique().HasFilter("branch_id IS NULL").HasDatabaseName(BusinessProductIndexName);
 
         builder.Property(item => item.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(item => item.BusinessId).HasColumnName("business_id");

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using MiPos.Application.Common.Exceptions;
 using MiPos.Application.Common.Interfaces;
@@ -5,12 +6,15 @@ using MiPos.Application.Organization.Interfaces;
 using MiPos.Application.Organization.Requests;
 using MiPos.Application.Organization.Responses;
 using MiPos.Domain.Entities.Organization;
+using MiPos.Domain.Entities.RestaurantTables;
 using MiPos.Domain.Enums.Typologies;
 
 namespace MiPos.Application.Organization.Services;
 
 public class BranchService(IMiPosDbContext dbContext) : IBranchService
 {
+    private const int MaximumInitialTableCount = 1000;
+
     public async Task<List<BranchResponse>> GetBranchesByBusinessIdAsync(
         Guid businessId, Guid? branchId, CancellationToken cancellationToken)
     {
@@ -38,6 +42,18 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
     public async Task<BranchResponse> CreateBranchAsync(
         Guid businessId, CreateBranchRequest request, CancellationToken cancellationToken)
     {
+        if (request.TableCount < 0 || request.TableCount > MaximumInitialTableCount)
+        {
+            throw new BusinessValidationException("Cantidad de mesas inválida",
+                $"Ingresa una cantidad entre 0 y {MaximumInitialTableCount}.");
+        }
+
+        if (!request.UsesTables && request.TableCount > 0)
+        {
+            throw new BusinessValidationException("Manejo de mesas desactivado",
+                "Activa el manejo de mesas para crear mesas en la sede.");
+        }
+
         var business = await GetBusinessAsync(businessId, cancellationToken);
         if (!business.IsActive)
         {
@@ -59,7 +75,6 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
             Phone = request.Phone,
             OperationModeId = operationModeId,
             UsesTables = request.UsesTables,
-            InventoryEnabled = request.InventoryEnabled,
             TimeZone = timeZone,
             IsActive = request.IsActive,
             CreatedAt = now,
@@ -67,6 +82,22 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
         };
 
         dbContext.Branches.Add(branch);
+        for (var number = 1; number <= request.TableCount; number++)
+        {
+            var code = number.ToString(CultureInfo.InvariantCulture);
+            dbContext.RestaurantTables.Add(new RestaurantTable
+            {
+                Id = Guid.NewGuid(),
+                BusinessId = businessId,
+                BranchId = branch.Id,
+                Code = code,
+                Name = $"Mesa {code}",
+                SortOrder = number,
+                CreatedAt = now,
+                UpdatedAt = now
+            });
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
         return ToResponse(branch, business.TimeZone);
     }
@@ -85,7 +116,6 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
         branch.Phone = request.Phone;
         branch.OperationModeId = operationModeId;
         branch.UsesTables = request.UsesTables;
-        branch.InventoryEnabled = request.InventoryEnabled;
         branch.DepartmentId = request.DepartmentId;
         branch.MunicipalityId = request.MunicipalityId;
         branch.TimeZone = timeZone;
@@ -239,7 +269,6 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
             Phone = branch.Phone,
             OperationModeId = branch.OperationModeId,
             UsesTables = branch.UsesTables,
-            InventoryEnabled = branch.InventoryEnabled,
             TimeZone = string.IsNullOrWhiteSpace(branch.TimeZone) ? businessTimeZone : branch.TimeZone,
             IsActive = branch.IsActive,
             CreatedAt = branch.CreatedAt,

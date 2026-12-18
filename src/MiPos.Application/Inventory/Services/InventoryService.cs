@@ -9,6 +9,7 @@ using MiPos.Application.Organization.Interfaces;
 using MiPos.Domain.Constants.Catalog;
 using MiPos.Domain.Entities.Catalog;
 using MiPos.Domain.Entities.Inventory;
+using MiPos.Domain.Enums.Organization;
 using MiPos.Domain.Enums.Typologies;
 
 namespace MiPos.Application.Inventory.Services;
@@ -32,7 +33,8 @@ public class InventoryService(IMiPosDbContext dbContext, IBranchService branches
         }
 
         await branches.FindBranchAsync(product.BusinessId, selectedBranch, cancellationToken);
-        var inventory = await BranchInventory(product.BusinessId, selectedBranch)
+        var balanceBranchId = await GetBalanceBranchIdAsync(product.BusinessId, selectedBranch, cancellationToken);
+        var inventory = await Balances(product.BusinessId, balanceBranchId)
             .SingleOrDefaultAsync(item => item.ProductId == product.Id, cancellationToken);
 
         var trackingEnabled = tracksInventory ?? inventory?.TracksInventory ?? false;
@@ -57,7 +59,7 @@ public class InventoryService(IMiPosDbContext dbContext, IBranchService branches
         {
             if (quantity is null)
             {
-                throw new BusinessValidationException("Cantidad inicial requerida", "Ingresa la cantidad inicial de la sede.");
+                throw new BusinessValidationException("Cantidad inicial requerida", "Ingresa la cantidad inicial del inventario.");
             }
 
             inventory = new ProductInventory
@@ -65,7 +67,7 @@ public class InventoryService(IMiPosDbContext dbContext, IBranchService branches
                 Id = Guid.NewGuid(),
                 BusinessId = product.BusinessId,
                 ProductId = product.Id,
-                BranchId = selectedBranch,
+                BranchId = balanceBranchId,
                 TracksInventory = true,
                 CreatedAt = now,
                 UpdatedAt = now
@@ -89,7 +91,7 @@ public class InventoryService(IMiPosDbContext dbContext, IBranchService branches
         if (quantity is decimal resultingQuantity && resultingQuantity != inventory.CurrentQuantity)
         {
             var reason = movementType == InventoryMovementType.Inbound ? "Cantidad inicial" : "Edición del producto";
-            AddMovement(inventory, movementType, resultingQuantity, reason, now);
+            AddMovement(inventory, selectedBranch, movementType, resultingQuantity, reason, now);
         }
     }
 
@@ -98,8 +100,9 @@ public class InventoryService(IMiPosDbContext dbContext, IBranchService branches
     {
         await branches.FindBranchAsync(businessId, branchId, cancellationToken);
 
+        var balanceBranchId = await GetBalanceBranchIdAsync(businessId, branchId, cancellationToken);
         var products = from product in InventoryProducts(businessId).AsNoTracking()
-                       join inventory in BranchInventory(businessId, branchId).AsNoTracking()
+                       join inventory in Balances(businessId, balanceBranchId).AsNoTracking()
                            on product.Id equals inventory.ProductId into inventories
                        from balance in inventories.DefaultIfEmpty()
                        orderby product.Name, product.Id
@@ -119,8 +122,9 @@ public class InventoryService(IMiPosDbContext dbContext, IBranchService branches
         Guid branchId, Guid productId, InventoryPageRequest request, CancellationToken cancellationToken)
     {
         await EnsureInventoryProductAsync(businessId, branchId, productId, cancellationToken);
+        var balanceBranchId = await GetBalanceBranchIdAsync(businessId, branchId, cancellationToken);
         var movements = from movement in dbContext.InventoryMovements.AsNoTracking()
-                        join inventory in BranchInventory(businessId, branchId).AsNoTracking()
+                        join inventory in Balances(businessId, balanceBranchId).AsNoTracking()
                             on movement.ProductInventoryId equals inventory.Id
                         where movement.BusinessId == businessId && inventory.ProductId == productId
                         orderby movement.OperationAt descending, movement.Id
@@ -132,7 +136,8 @@ public class InventoryService(IMiPosDbContext dbContext, IBranchService branches
         Guid productId, CreateInventoryMovementRequest request, CancellationToken cancellationToken)
     {
         await EnsureInventoryProductAsync(businessId, branchId, productId, cancellationToken);
-        var inventory = await BranchInventory(businessId, branchId)
+        var balanceBranchId = await GetBalanceBranchIdAsync(businessId, branchId, cancellationToken);
+        var inventory = await Balances(businessId, balanceBranchId)
             .SingleOrDefaultAsync(item => item.ProductId == productId && item.TracksInventory, cancellationToken)
             ?? throw new BusinessValidationException("Inventario desactivado",
                 "Activa el control de inventario del producto en esta sede.");
@@ -156,12 +161,19 @@ public class InventoryService(IMiPosDbContext dbContext, IBranchService branches
         var now = DateTime.UtcNow;
         inventory.UpdatedAt = now;
         inventory.Version++;
-        var movement = AddMovement(inventory, movementType, quantity, request.Reason?.Trim(), now);
+        var movement = AddMovement(inventory, branchId, movementType, quantity, request.Reason?.Trim(), now);
         await dbContext.SaveChangesAsync(cancellationToken);
         return ToMovementResponse(movement);
     }
 
-    private IQueryable<ProductInventory> BranchInventory(Guid businessId, Guid branchId) =>
+    private async Task<Guid?> GetBalanceBranchIdAsync(Guid businessId, Guid branchId, CancellationToken cancellationToken)
+    {
+        var mode = await dbContext.Businesses.Where(business => business.Id == businessId)
+            .Select(business => business.InventoryMode).SingleAsync(cancellationToken);
+        return mode == InventoryMode.Shared ? null : branchId;
+    }
+
+    private IQueryable<ProductInventory> Balances(Guid businessId, Guid? branchId) =>
         dbContext.ProductInventories.Where(item => item.BusinessId == businessId && item.BranchId == branchId);
 
     private IQueryable<Product> InventoryProducts(Guid businessId)
@@ -182,7 +194,7 @@ public class InventoryService(IMiPosDbContext dbContext, IBranchService branches
         }
     }
 
-    private InventoryMovement AddMovement(ProductInventory inventory, InventoryMovementType type,
+    private InventoryMovement AddMovement(ProductInventory inventory, Guid branchId, InventoryMovementType type,
         decimal resultingQuantity, string? reason, DateTime now)
     {
         var movement = new InventoryMovement
@@ -190,6 +202,7 @@ public class InventoryService(IMiPosDbContext dbContext, IBranchService branches
             Id = Guid.NewGuid(),
             BusinessId = inventory.BusinessId,
             ProductInventoryId = inventory.Id,
+            BranchId = branchId,
             UserId = requestContext.UserId,
             MovementTypeId = (int)type,
             QuantityDelta = resultingQuantity - inventory.CurrentQuantity,
@@ -217,6 +230,7 @@ public class InventoryService(IMiPosDbContext dbContext, IBranchService branches
     private static InventoryMovementResponse ToMovementResponse(InventoryMovement movement) => new()
     {
         Id = movement.Id,
+        BranchId = movement.BranchId,
         UserId = movement.UserId,
         MovementTypeId = movement.MovementTypeId,
         QuantityDelta = movement.QuantityDelta,

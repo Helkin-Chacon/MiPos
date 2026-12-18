@@ -11,7 +11,6 @@ public class UpdateBranchRequest
     public string? Phone { get; set; }
     public int? OperationModeId { get; set; }
     public bool UsesTables { get; set; }
-    public bool InventoryEnabled { get; set; }
     public int? DepartmentId { get; set; }
     public int? MunicipalityId { get; set; }
     public string? TimeZone { get; set; }

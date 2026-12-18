@@ -5,6 +5,7 @@ public class InventoryMovement
     public Guid Id { get; set; }
     public Guid BusinessId { get; set; }
     public Guid ProductInventoryId { get; set; }
+    public Guid BranchId { get; set; }
     public Guid UserId { get; set; }
     public int MovementTypeId { get; set; }
     public decimal QuantityDelta { get; set; }

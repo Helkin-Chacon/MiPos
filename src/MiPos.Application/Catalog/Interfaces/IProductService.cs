@@ -11,8 +11,8 @@ public interface IProductService
     Task<ProductResponse> GetProductByBarcodeAsync(Guid businessId, Guid? branchId, string barcode, CancellationToken cancellationToken);
     Task<ProductResponse> CreateProductAsync(Guid businessId, Guid? branchId, CreateProductRequest request, CancellationToken cancellationToken);
     Task<ProductResponse> UpdateProductAsync(Guid businessId, Guid? branchId, Guid productId, UpdateProductRequest request, CancellationToken cancellationToken);
-    Task<PagedResponse<ProductResponse>> GetCombosAsync(Guid businessId, ProductListRequest request, CancellationToken cancellationToken);
-    Task<ComboResponse> GetComboAsync(Guid businessId, Guid comboId, CancellationToken cancellationToken);
-    Task<ComboResponse> CreateComboAsync(Guid businessId, CreateComboRequest request, CancellationToken cancellationToken);
-    Task<ComboResponse> UpdateComboAsync(Guid businessId, Guid comboId, UpdateComboRequest request, CancellationToken cancellationToken);
+    Task<PagedResponse<ProductResponse>> GetCombosAsync(Guid businessId, Guid? branchId, ProductListRequest request, CancellationToken cancellationToken);
+    Task<ComboResponse> GetComboAsync(Guid businessId, Guid? branchId, Guid comboId, CancellationToken cancellationToken);
+    Task<ComboResponse> CreateComboAsync(Guid businessId, Guid? branchId, CreateComboRequest request, CancellationToken cancellationToken);
+    Task<ComboResponse> UpdateComboAsync(Guid businessId, Guid? branchId, Guid comboId, UpdateComboRequest request, CancellationToken cancellationToken);
 }

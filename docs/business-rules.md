@@ -200,8 +200,10 @@ Categories are configurable by each business.
 
 ### Prices
 
-Each sellable product has one current sale price in the business currency.
-Non-sellable products may omit the price.
+The business selects shared prices or prices per branch during registration.
+Products and combos use the price for the selected scope in the business
+currency. In per-branch mode, a missing price is pending configuration for
+that branch. Non-sellable products may omit the price.
 
 The price assigned to an order item is preserved when the item
 is added to the order.
@@ -304,7 +306,8 @@ orders for the same table.
 
 The table becomes available after its order is closed or canceled.
 
-The number of tables must be configurable.
+The number of tables must be configurable. When a branch is created, an
+initial count can provision active tables in display order.
 
 The interface must support establishments with at least 30 tables
 without requiring database changes.
@@ -576,12 +579,15 @@ Customer relationship management is outside the initial scope.
 Inventory is included in the database model but may be
 implemented after the initial sales workflows.
 
-Inventory may be enabled or disabled per branch.
-
-Inventory tracking and balances are maintained per product and branch.
+The business selects disabled, shared, or per-branch inventory during
+registration. Tracking is configured per product in the selected scope.
+In shared mode, all branches use the same product balance and movements
+identify their originating branch. The frontend disables the product
+tracking controls when inventory is disabled. The frontend displays both
+registration modes as read-only after registration.
 Enabling tracking for the first time records the initial balance.
 Disabling tracking preserves the balance and its movement history.
-Catalog details such as the name and price remain shared by the business.
+Catalog details such as the product name remain shared by the business.
 
 The database supports:
 

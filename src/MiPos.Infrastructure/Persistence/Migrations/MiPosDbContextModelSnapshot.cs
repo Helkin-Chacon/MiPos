@@ -261,6 +261,30 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                     b.ToTable("products", (string)null);
                 });
 
+            modelBuilder.Entity("MiPos.Domain.Entities.Catalog.ProductBranchPrice", b =>
+                {
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("price");
+
+                    b.HasKey("BusinessId", "ProductId", "BranchId");
+
+                    b.ToTable("product_branch_prices", (string)null);
+                });
+
             modelBuilder.Entity("MiPos.Domain.Entities.Identity.Permission", b =>
                 {
                     b.Property<Guid>("Id")
@@ -538,6 +562,10 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
                     b.Property<Guid>("BusinessId")
                         .HasColumnType("uuid")
                         .HasColumnName("business_id");
@@ -611,7 +639,7 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<Guid>("BranchId")
+                    b.Property<Guid?>("BranchId")
                         .HasColumnType("uuid")
                         .HasColumnName("branch_id");
 
@@ -667,9 +695,15 @@ namespace MiPos.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("BusinessId", "ProductId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_product_inventory_business_product_shared")
+                        .HasFilter("branch_id IS NULL");
+
                     b.HasIndex("BusinessId", "BranchId", "ProductId")
                         .IsUnique()
-                        .HasDatabaseName("ux_product_inventory_business_branch_product");
+                        .HasDatabaseName("ux_product_inventory_business_branch_product")
+                        .HasFilter("branch_id IS NOT NULL");
 
                     b.ToTable("product_inventory", (string)null);
                 });
@@ -724,12 +758,6 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(true)
                         .HasColumnName("dine_in_enabled");
-
-                    b.Property<bool>("InventoryEnabled")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false)
-                        .HasColumnName("inventory_enabled");
 
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()
@@ -847,6 +875,10 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("varchar(254)")
                         .HasColumnName("email");
 
+                    b.Property<int>("InventoryMode")
+                        .HasColumnType("integer")
+                        .HasColumnName("inventory_mode");
+
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -866,6 +898,10 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("varchar")
                         .HasColumnName("name");
+
+                    b.Property<int>("PriceMode")
+                        .HasColumnType("integer")
+                        .HasColumnName("price_mode");
 
                     b.Property<string>("TaxIdentification")
                         .HasColumnType("varchar")
@@ -892,6 +928,78 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("businesses", (string)null);
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.RestaurantTables.RestaurantTable", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<int?>("Capacity")
+                        .HasColumnType("integer")
+                        .HasColumnName("capacity");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("varchar")
+                        .HasColumnName("code");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("varchar")
+                        .HasColumnName("name");
+
+                    b.Property<int>("SortOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("sort_order");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "BusinessId", "BranchId");
+
+                    b.HasIndex("Id", "BusinessId")
+                        .IsUnique();
+
+                    b.HasIndex("BusinessId", "BranchId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("restaurant_tables", (string)null);
                 });
 
             modelBuilder.Entity("MiPos.Domain.Entities.Typologies.Typology", b =>
@@ -1355,6 +1463,23 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_products_category_id");
                 });
 
+            modelBuilder.Entity("MiPos.Domain.Entities.Catalog.ProductBranchPrice", b =>
+                {
+                    b.HasOne("MiPos.Domain.Entities.Organization.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("MiPos.Domain.Entities.Catalog.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("MiPos.Domain.Entities.Identity.Role", b =>
                 {
                     b.HasOne("MiPos.Domain.Entities.Organization.Business", null)
@@ -1431,6 +1556,14 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_inventory_movements_movement_type_id");
 
+                    b.HasOne("MiPos.Domain.Entities.Organization.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_inventory_movements_branch_id");
+
                     b.HasOne("MiPos.Domain.Entities.Inventory.ProductInventory", null)
                         .WithMany()
                         .HasForeignKey("ProductInventoryId", "BusinessId")
@@ -1462,7 +1595,6 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasForeignKey("BranchId", "BusinessId")
                         .HasPrincipalKey("Id", "BusinessId")
                         .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired()
                         .HasConstraintName("fk_product_inventory_branch_id");
 
                     b.HasOne("MiPos.Domain.Entities.Catalog.Product", null)
@@ -1503,6 +1635,24 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_branches_operation_mode_id");
 
                     b.Navigation("Business");
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.RestaurantTables.RestaurantTable", b =>
+                {
+                    b.HasOne("MiPos.Domain.Entities.Organization.Business", null)
+                        .WithMany()
+                        .HasForeignKey("BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_restaurant_tables_business_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Organization.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_restaurant_tables_branch_id");
                 });
 
             modelBuilder.Entity("MiPos.Domain.Entities.Typologies.Typology", b =>

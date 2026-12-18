@@ -3,6 +3,7 @@ namespace MiPos.Application.Inventory.Responses;
 public class InventoryMovementResponse
 {
     public Guid Id { get; set; }
+    public Guid BranchId { get; set; }
     public Guid UserId { get; set; }
     public int MovementTypeId { get; set; }
     public decimal QuantityDelta { get; set; }

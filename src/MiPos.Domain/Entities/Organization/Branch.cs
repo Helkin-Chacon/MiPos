@@ -22,7 +22,6 @@ public class Branch
     public string PackagingChargeMode { get; set; } = DefaultPackagingChargeMode;
     public decimal? DefaultDeliveryFee { get; set; }
     public bool AllowDeliveryFeeOverride { get; set; } = true;
-    public bool InventoryEnabled { get; set; }
     public string? TimeZone { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; }

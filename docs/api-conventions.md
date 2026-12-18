@@ -322,6 +322,22 @@ Successful updates return `data: true`. A duplicate username returns 409
 and an incorrect current password returns 422. Existing JWTs remain valid until
 their original expiration after a password change.
 
+### Initial restaurant tables
+
+Each member of `branches` in `POST /api/v1/businesses` and the body of
+`POST /api/v1/branches` accept `tableCount`. With `usesTables: true`,
+a positive count creates that many active tables in the new branch,
+starting at Mesa 1. The count defaults to zero and has a limit of 1000
+per request. A positive count with `usesTables: false` returns 422.
+The branch and its tables are saved together.
+
+### Business registration modes
+
+`POST /api/v1/businesses` accepts `inventoryMode` (0 Disabled, 1 Shared,
+2 PerBranch) and `priceMode` (0 Shared, 1 PerBranch). Both default to 0 when
+omitted. Registration and business details return both modes. The frontend
+keeps the modes read-only after registration.
+
 ### Products
 
 All `/api/v1/products` endpoints require `X-Business-Id` to select the shared
@@ -329,11 +345,14 @@ product catalog. A missing or invalid header returns 400. Creating or updating
 a product also requires `CATALOG_ACCESS`.
 
 `POST /api/v1/products` and `PUT /api/v1/products/{productId}` accept the
-product's current sale price in the `price` field. The price is expressed
-in the business currency.
+product's current sale price in the `price` field, in the business currency.
+In shared mode the price belongs to the business. In per-branch mode provide
+`X-Branch-Id` to set or read that branch's price. A missing branch price
+returns `null`. A catalog update without a branch leaves branch prices as-is.
+Sending a null price with a branch clears that branch's price.
 
-Sellable products require a category and a positive price with up to four
-decimal places. A category must belong to the business selected by the header and
+Sellable products require a category and, in shared mode, a price. Prices
+must be positive with up to four decimal places. A category must belong to the business selected by the header and
 be active when first assigned to a product. A non-sellable product may
 omit both category and price. An active unit of measure is required.
 When `productTypeId` is omitted or null, POST uses Product (12) and PUT
@@ -352,10 +371,11 @@ its exact barcode in the business selected by the header. The barcode is require
 and accepts up to 100 characters. The endpoint returns 404 when the
 business has no matching product.
 
-### Inventory by branch
+### Inventory balances
 
-Product GET endpoints accept `X-Branch-Id` to include that branch's
-`tracksInventory` flag and `inventoryQuantity`. A product without a balance
+Product GET endpoints include the shared balance or accept `X-Branch-Id`
+to select a branch balance in per-branch mode. The balance provides
+`tracksInventory` and `inventoryQuantity`. A product without a balance
 record returns `false` and `null`. POST and PUT accept the same fields. A
 request that changes an existing product's tracking or balance requires
 `X-Branch-Id`. On creation, the branch is also required if tracking is enabled
@@ -372,8 +392,8 @@ The following endpoints require both `X-Business-Id` and `X-Branch-Id`.
 
 | Endpoint | Behavior |
 | --- | --- |
-| `GET /api/v1/inventory` | Paginated product balances and tracking flags for the branch. |
-| `GET /api/v1/inventory/{productId}/movements` | Paginated history, most recent first. |
+| `GET /api/v1/inventory` | Paginated product balances and tracking flags for the configured scope. |
+| `GET /api/v1/inventory/{productId}/movements` | Paginated history for the configured balance, with the originating `branchId`. |
 | `POST /api/v1/inventory/{productId}/movements` | Create a manual movement for a tracked product. Requires `CATALOG_ACCESS`. |
 
 Lists accept `page` and `pageSize`. Manual movements take `movementTypeId`,
@@ -387,7 +407,8 @@ change returns 409. The balance and movement are persisted together.
 
 `GET /api/v1/combos` lists combo products for the authenticated business
 in `data.items`. It supports `search`, `categoryId`, `isActive`, `page`,
-and `pageSize`. Use the detail endpoint to retrieve the components.
+and `pageSize`. Use the detail endpoint to retrieve the components. The same
+pricing rules apply to combos, including the optional `X-Branch-Id` header.
 
 Use `POST /api/v1/combos` with `name`, `price`, optional
 `description`, and a nonempty `components` list. Each component has a
@@ -414,18 +435,20 @@ is 200 with the updated combo.
 
 Business and branch contracts identify each record by its UUID.
 
-Initial registration sends the business details, `branch`, and
-`administrator` together to `POST /api/v1/businesses`. The endpoint creates
-all three in one transaction and returns 201 with `businessId`, `branchId`,
-and `administratorId` in `data`. The server sets the business country to
-`CO`, currency to `COP`, and both time zones to `America/Bogota`. The
-business and its first branch start active.
+Initial registration sends the business details, a nonempty `branches`
+array, and `administrator` to `POST /api/v1/businesses`. The endpoint creates
+the business, its branches and their initial tables, and the administrator
+in one transaction. It returns 201 with `businessId`, `branchId` (the first
+branch), `branchIds` in request order, and `administratorId` in `data`.
+The server sets the business country to `CO`, currency to `COP`, and the
+business and branch time zones to `America/Bogota`. The business and all
+its initial branches start active.
 
 The first branch and any additional branches start with dine-in, takeaway
 and delivery enabled. Packaging charges start disabled with per-takeaway-unit
 pricing selected. The packaging amount and default delivery fee start unset,
-and delivery fee overrides are enabled. The registration still accepts
-`branch.usesTables`, which is stored on the first branch.
+and delivery fee overrides are enabled. Each branch in the registration
+includes its own `usesTables` and `tableCount`.
 
 Send the complete set of editable fields for each PUT. Both operations
 require a JWT with `SUPERADMIN_NEEDED` from the active owner of the business.
@@ -433,7 +456,7 @@ require a JWT with `SUPERADMIN_NEEDED` from the active owner of the business.
 | Endpoint | Editable fields |
 | --- | --- |
 | `PUT /api/v1/businesses/{businessId}` | `name`, `legalName`, `taxIdentification`, `countryCode`, `currencyCode`, `timeZone`, `logoPath`, `email`, `isActive` |
-| `PUT /api/v1/branches/{branchId}` | `name`, `address`, `phone`, `operationModeId`, `usesTables`, `inventoryEnabled`, `departmentId`, `municipalityId`, `timeZone`, `isActive` |
+| `PUT /api/v1/branches/{branchId}` | `name`, `address`, `phone`, `operationModeId`, `usesTables`, `departmentId`, `municipalityId`, `timeZone`, `isActive` |
 
 Null clears nullable fields. A null branch time zone inherits the business
 time zone, and a null operation mode uses the existing default, `CASH_REGISTER_ONLY`.
