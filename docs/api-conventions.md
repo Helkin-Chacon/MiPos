@@ -438,17 +438,20 @@ Business and branch contracts identify each record by its UUID.
 Initial registration sends the business details, a nonempty `branches`
 array, and `administrator` to `POST /api/v1/businesses`. The endpoint creates
 the business, its branches and their initial tables, and the administrator
-in one transaction. It returns 201 with `businessId`, `branchId` (the first
+in one transaction. If any branch fails validation, the entire registration
+is rolled back. The endpoint returns 201 with `businessId`, `branchId` (the first
 branch), `branchIds` in request order, and `administratorId` in `data`.
-The server sets the business country to `CO`, currency to `COP`, and the
-business and branch time zones to `America/Bogota`. The business and all
-its initial branches start active.
 
-The first branch and any additional branches start with dine-in, takeaway
-and delivery enabled. Packaging charges start disabled with per-takeaway-unit
-pricing selected. The packaging amount and default delivery fee start unset,
-and delivery fee overrides are enabled. Each branch in the registration
-includes its own `usesTables` and `tableCount`.
+The server sets the business country to `CO`, currency to `COP`, and time zone
+to `America/Bogota`. The business and all its initial branches start active.
+Each initial branch inherits the business time zone and uses the default
+location of Yopal, Casanare.
+
+Branches start with dine-in, takeaway, and delivery enabled. Packaging
+charges start disabled with per-takeaway-unit pricing selected. The
+packaging amount and default delivery fee start unset, and delivery fee
+overrides are enabled. Each branch in the registration includes its own
+`usesTables` and `tableCount`.
 
 Send the complete set of editable fields for each PUT. Both operations
 require a JWT with `SUPERADMIN_NEEDED` from the active owner of the business.

@@ -143,6 +143,8 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         request.Branches.Add(new InitialBranchRequest
         {
             Name = "Norte",
+            Address = "Calle 20",
+            Phone = "3007654321",
             OperationModeId = (int)OperationMode.CashRegisterOnly,
             UsesTables = true,
             TableCount = 2
@@ -153,9 +155,6 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         Assert.Equal(2, registration.BranchIds.Count);
         Assert.Equal(registration.BranchId, registration.BranchIds[0]);
         var north = await setup.Branches.AsNoTracking().SingleAsync(branch => branch.Id == registration.BranchIds[1]);
-        Assert.Equal(business.Id, north.BusinessId);
-        Assert.Equal("Norte", north.Name);
-        Assert.True(north.UsesTables);
         var northTables = await setup.RestaurantTables.AsNoTracking()
             .Where(table => table.BusinessId == business.Id && table.BranchId == north.Id)
             .OrderBy(table => table.SortOrder).Select(table => table.Name).ToListAsync();
@@ -178,6 +177,17 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         Assert.Equal(InventoryMode.Shared, business.InventoryMode);
         Assert.Equal(PriceMode.PerBranch, business.PriceMode);
         AssertDefaultPosSettings(firstBranch);
+        Assert.Equal(business.Id, north.BusinessId);
+        Assert.Equal(request.Branches[1].Name, north.Name);
+        Assert.Equal(casanareId, north.DepartmentId);
+        Assert.Equal(yopalId, north.MunicipalityId);
+        Assert.Equal(request.Branches[1].Address, north.Address);
+        Assert.Equal(request.Branches[1].Phone, north.Phone);
+        Assert.Equal(request.Branches[1].OperationModeId, north.OperationModeId);
+        Assert.Equal("America/Bogota", north.TimeZone);
+        Assert.True(north.IsActive);
+        Assert.True(north.UsesTables);
+        AssertDefaultPosSettings(north);
         var comboCategory = await setup.Categories.AsNoTracking().SingleAsync(category =>
             category.BusinessId == business.Id && category.Code == CategoryCodes.Combos);
         Assert.Equal("Combos", comboCategory.Name);
@@ -314,9 +324,9 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         await AssertPosSettingsAsync(api, client, firstBranch.Id, explicitTimeZone.Id);
         using var withTables = await client.PostAsJsonAsync(branchesPath,
             new { name = "Con mesas", usesTables = true, tableCount = 2 });
-        var secondBranch = await ReadAsync<BranchResponse>(withTables, HttpStatusCode.Created);
+        var additionalBranch = await ReadAsync<BranchResponse>(withTables, HttpStatusCode.Created);
         Assert.Equal(2, await setup.RestaurantTables.CountAsync(table =>
-            table.BusinessId == business.Id && table.BranchId == secondBranch.Id));
+            table.BusinessId == business.Id && table.BranchId == additionalBranch.Id));
     }
 
     private static async Task AssertPosSettingsAsync(WebApplicationFactory<Program> api, HttpClient client,
