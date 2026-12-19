@@ -4,6 +4,7 @@ using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Organization.Interfaces;
 using MiPos.Application.Organization.Requests;
 using MiPos.Application.Organization.Responses;
+using MiPos.Domain.Entities.CashRegisters;
 using MiPos.Domain.Entities.Organization;
 using MiPos.Domain.Entities.RestaurantTables;
 using MiPos.Domain.Enums.Typologies;
@@ -79,6 +80,7 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
         };
 
         dbContext.Branches.Add(branch);
+        dbContext.CashRegisters.Add(CashRegister.CreateMain(businessId, branch.Id, now));
         for (var number = 1; number <= request.TableCount; number++)
         {
             dbContext.RestaurantTables.Add(RestaurantTable.CreateNumbered(businessId, branch.Id, number, number, now));

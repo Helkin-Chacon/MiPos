@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 using Microsoft.EntityFrameworkCore.Storage;
 using MiPos.Application.Common.Exceptions;
 using MiPos.Application.Common.Interfaces;
+using MiPos.Domain.Entities.CashRegisters;
 using MiPos.Domain.Entities.Catalog;
 using MiPos.Domain.Entities.Identity;
 using MiPos.Domain.Entities.Inventory;
@@ -21,6 +22,9 @@ public class MiPosDbContext(DbContextOptions<MiPosDbContext> options)
     public DbSet<Typology> Typologies => Set<Typology>();
     public DbSet<Business> Businesses => Set<Business>();
     public DbSet<Branch> Branches => Set<Branch>();
+    public DbSet<CashRegister> CashRegisters => Set<CashRegister>();
+    public DbSet<CashRegisterSession> CashRegisterSessions => Set<CashRegisterSession>();
+    public DbSet<CashRegisterMovement> CashRegisterMovements => Set<CashRegisterMovement>();
     public DbSet<RestaurantTable> RestaurantTables => Set<RestaurantTable>();
     public DbSet<Category> Categories => Set<Category>();
     public DbSet<Product> Products => Set<Product>();
@@ -64,6 +68,10 @@ public class MiPosDbContext(DbContextOptions<MiPosDbContext> options)
         {
             switch (error.ConstraintName)
             {
+                case CashRegisterConfiguration.BranchCodeIndexName:
+                    throw new ConflictException("Caja actualizada", "Consulta el turno actual de la caja antes de volver a abrirla.");
+                case CashRegisterSessionConfiguration.OpenRegisterIndexName:
+                    throw new ConflictException("Caja ya abierta", "La caja principal ya tiene un turno abierto.");
                 case RestaurantTableConfiguration.BranchCodeIndexName:
                     throw new ConflictException("Código de mesa duplicado", "Ese código de mesa ya está en uso en la sede.");
                 case UserConfiguration.UsernameIndexName:

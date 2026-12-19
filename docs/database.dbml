@@ -569,7 +569,7 @@ Table cash_register_sessions {
   status varchar [not null, note: 'OPEN or CLOSED']
   opened_at timestamptz [not null]
   closed_at timestamptz
-  opening_amount decimal(18,2) [not null]
+  opening_amount decimal(18,2) [not null, note: 'Nonnegative opening amount']
   declared_closing_amount decimal(18,2)
   expected_closing_amount decimal(18,2)
   closing_difference decimal(18,2)
@@ -580,6 +580,7 @@ Table cash_register_sessions {
 
   indexes {
     (id, business_id) [unique]
+    cash_register_id [unique, note: 'Partial index where status is OPEN']
   }
 }
 
@@ -602,6 +603,7 @@ Table cash_register_movements {
 
   indexes {
     (id, business_id) [unique]
+    (business_id, cash_register_session_id, operation_at)
   }
 }
 

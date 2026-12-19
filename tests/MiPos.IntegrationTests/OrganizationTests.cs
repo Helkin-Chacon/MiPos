@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using MiPos.Api.Responses;
+using MiPos.Application.CashRegisters.Responses;
 using MiPos.Application.Organization.Requests;
 using MiPos.Application.Organization.Responses;
 using MiPos.Application.RestaurantTables.Requests;
@@ -16,6 +17,7 @@ using MiPos.Application.RestaurantTables.Responses;
 using MiPos.Application.Typologies.Responses;
 using MiPos.Domain.Constants.Catalog;
 using MiPos.Domain.Constants.Identity;
+using MiPos.Domain.Entities.CashRegisters;
 using MiPos.Domain.Entities.Identity;
 using MiPos.Domain.Entities.Organization;
 using MiPos.Domain.Enums.Organization;
@@ -330,6 +332,79 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         var additionalBranch = await ReadAsync<BranchResponse>(withTables, HttpStatusCode.Created);
         Assert.Equal(2, await setup.RestaurantTables.CountAsync(table =>
             table.BusinessId == business.Id && table.BranchId == additionalBranch.Id));
+        await AssertCashRegisterOpeningAsync(client, setup, registration, north.Id, additionalBranch.Id);
+    }
+
+    private static async Task AssertCashRegisterOpeningAsync(HttpClient client, MiPosDbContext database,
+        CreateBusinessResponse registration, Guid northId, Guid additionalBranchId)
+    {
+        const string path = "/api/v1/cash-register-sessions";
+        var registers = await database.CashRegisters.AsNoTracking()
+            .Where(register => register.BusinessId == registration.BusinessId).ToListAsync();
+        var branchIds = await database.Branches.Where(branch => branch.BusinessId == registration.BusinessId)
+            .Select(branch => branch.Id).ToListAsync();
+        Assert.Equal(branchIds.Order(), registers.Select(register => register.BranchId).Order());
+        Assert.Contains(registers, register => register.BranchId == additionalBranchId);
+        Assert.All(registers, register => Assert.Equal(CashRegister.MainCode, register.Code));
+
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", registration.BranchId);
+        var current = await client.GetFromJsonAsync<ApiResponse<CashRegisterSessionResponse>>($"{path}/current");
+        Assert.Null(current!.Data);
+        Assert.Null(current.Error);
+
+        using var invalid = await client.PostAsJsonAsync(path, new { openingAmount = 0.001m });
+        await ErrorHandlingTests.AssertApiError(invalid, 422);
+        using var opened = await client.PostAsJsonAsync(path, new { openingAmount = 0m });
+        var session = await ReadAsync<CashRegisterSessionResponse>(opened, HttpStatusCode.Created);
+        Assert.Equal(registration.BranchId, session.BranchId);
+        Assert.Equal(registration.AdministratorId, session.OpenedByUserId);
+        Assert.Equal(registration.AdministratorId, session.ResponsibleUserId);
+        Assert.Equal("Ana Gómez", session.ResponsibleUserName);
+        Assert.Equal(CashRegisterSession.OpenStatus, session.Status);
+        Assert.Equal(0m, session.OpeningAmount);
+
+        using var stored = await client.GetAsync($"{path}/current");
+        Assert.Equal(session.Id, (await ReadAsync<CashRegisterSessionResponse>(stored, HttpStatusCode.OK)).Id);
+        using var duplicate = await client.PostAsJsonAsync(path, new { openingAmount = 10m });
+        await ErrorHandlingTests.AssertApiError(duplicate, 409);
+
+        var movementsPath = $"{path}/{session.Id}/movements";
+        using var empty = await client.GetAsync(movementsPath);
+        Assert.Empty(await ReadAsync<List<CashRegisterMovementResponse>>(empty, HttpStatusCode.OK));
+
+        using var withdrawal = await client.PostAsJsonAsync(movementsPath,
+            new { movementTypeId = (int)CashRegisterMovementType.Withdrawal, amount = 20000m, reason = "Compra de hielo" });
+        var outgoing = await ReadAsync<CashRegisterMovementResponse>(withdrawal, HttpStatusCode.Created);
+        Assert.Equal((session.Id, registration.AdministratorId, 20000m, CashRegisterMovement.RecordedStatus),
+            (outgoing.CashRegisterSessionId, outgoing.UserId, outgoing.Amount, outgoing.Status));
+
+        using var income = await client.PostAsJsonAsync(movementsPath,
+            new { movementTypeId = (int)CashRegisterMovementType.ManualIncome, amount = 10000m, reason = "Cambio" });
+        var incoming = await ReadAsync<CashRegisterMovementResponse>(income, HttpStatusCode.Created);
+        using var listed = await client.GetAsync(movementsPath);
+        var movements = await ReadAsync<List<CashRegisterMovementResponse>>(listed, HttpStatusCode.OK);
+        Assert.Equal(new[] { incoming.Id, outgoing.Id }, movements.Select(movement => movement.Id));
+
+        await database.CashRegisters.Where(register => register.BranchId == northId).ExecuteDeleteAsync();
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", northId);
+        using var foreignMovements = await client.GetAsync(movementsPath);
+        await ErrorHandlingTests.AssertApiError(foreignMovements, 404);
+        current = await client.GetFromJsonAsync<ApiResponse<CashRegisterSessionResponse>>($"{path}/current");
+        Assert.Null(current!.Data);
+        Assert.False(await database.CashRegisters.AnyAsync(register => register.BranchId == northId));
+
+        var attempts = await Task.WhenAll(
+            client.PostAsJsonAsync(path, new { openingAmount = 15000m }),
+            client.PostAsJsonAsync(path, new { openingAmount = 15000m }));
+        using var firstAttempt = attempts[0];
+        using var secondAttempt = attempts[1];
+        Assert.Single(attempts, response => response.StatusCode == HttpStatusCode.Conflict);
+        var success = Assert.Single(attempts, response => response.StatusCode == HttpStatusCode.Created);
+        var northSession = await ReadAsync<CashRegisterSessionResponse>(success, HttpStatusCode.Created);
+        Assert.Equal(northId, northSession.BranchId);
+        Assert.Equal(15000m, northSession.OpeningAmount);
+        Assert.Equal(1, await database.CashRegisters.CountAsync(register => register.BranchId == northId));
+        Assert.Equal(1, await database.CashRegisterSessions.CountAsync(item => item.CashRegisterId == northSession.CashRegisterId));
     }
 
     private static async Task AssertTableManagementAsync(HttpClient client, Guid businessId, Guid branchId,

@@ -1,6 +1,7 @@
 using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using MiPos.Domain.Entities.CashRegisters;
 using MiPos.Domain.Entities.Catalog;
 using MiPos.Domain.Entities.Identity;
 using MiPos.Domain.Entities.Inventory;
@@ -15,6 +16,9 @@ public interface IMiPosDbContext
     DbSet<Typology> Typologies { get; }
     DbSet<Business> Businesses { get; }
     DbSet<Branch> Branches { get; }
+    DbSet<CashRegister> CashRegisters { get; }
+    DbSet<CashRegisterSession> CashRegisterSessions { get; }
+    DbSet<CashRegisterMovement> CashRegisterMovements { get; }
     DbSet<RestaurantTable> RestaurantTables { get; }
     DbSet<Category> Categories { get; }
     DbSet<Product> Products { get; }

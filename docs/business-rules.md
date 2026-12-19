@@ -467,6 +467,11 @@ Only one session may be open per cash register at a time.
 
 ### Opening
 
+A new branch starts with a main cash register. If an existing branch
+has no main cash register, opening its first session creates the register
+in the same operation. The authenticated user who opens the session is
+its initial responsible user. The opening amount can be zero.
+
 Opening a cash register session requires:
 
 - Responsible user

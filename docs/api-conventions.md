@@ -331,6 +331,39 @@ starting at Mesa 1. The count defaults to zero and has a limit of 1000
 per request. A positive count with `usesTables: false` returns 422.
 The branch and its tables are saved together.
 
+### Cash register opening
+
+Each new branch receives a main cash register. Both operations require
+`X-Business-Id` and `X-Branch-Id` and validate the user's access to the branch.
+
+- `GET /api/v1/cash-register-sessions/current` (GetCurrentCashRegisterSession)
+  returns the current session in `data`, or `data: null` if the branch has no open session.
+- `POST /api/v1/cash-register-sessions` (OpenCashRegisterSession) accepts only
+  `openingAmount`. The amount is nonnegative and admits up to two decimal places.
+  The authenticated user is both the opener and responsible user. If the
+  branch has no main register yet, the server creates it with the session.
+
+Opening returns 201 with the session in `data`, including `id`,
+`cashRegisterId`, `cashRegisterName`, `openedByUserId`, `responsibleUserId`,
+`responsibleUserName`, `status`, `openingAmount`, and `openedAt`.
+An already open register returns 409.
+
+### Manual cash register movements
+
+Use the same business and branch scope as cash register opening.
+
+- `GET /api/v1/cash-register-sessions/{sessionId}/movements`
+  (GetCashRegisterMovements) returns manual movements in `data`, newest first.
+- `POST /api/v1/cash-register-sessions/{sessionId}/movements`
+  (CreateCashRegisterMovement) records a movement for an open session and
+  returns 201 with the movement in `data`. The request includes
+  `movementTypeId` (24 for manual income or 25 for withdrawal), a positive
+  `amount` with up to two decimals, and a `reason`. The server records the
+  authenticated user and operation time.
+
+This flow records manual cash movements. The available cash balance and sales
+payments are outside this operation.
+
 ### Restaurant table management
 
 `GET /api/v1/tables` (GetTables) returns all tables for the active branch in
