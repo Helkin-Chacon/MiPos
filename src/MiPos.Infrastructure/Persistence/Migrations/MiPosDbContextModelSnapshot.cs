@@ -944,10 +944,6 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("business_id");
 
-                    b.Property<int?>("Capacity")
-                        .HasColumnType("integer")
-                        .HasColumnName("capacity");
-
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasColumnType("varchar")
@@ -997,7 +993,8 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.HasIndex("BusinessId", "BranchId", "Code")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasDatabaseName("IX_restaurant_tables_business_id_branch_id_code");
 
                     b.ToTable("restaurant_tables", (string)null);
                 });

@@ -18,6 +18,8 @@ using MiPos.Application.Inventory.Interfaces;
 using MiPos.Application.Inventory.Services;
 using MiPos.Application.Organization.Interfaces;
 using MiPos.Application.Organization.Services;
+using MiPos.Application.RestaurantTables.Interfaces;
+using MiPos.Application.RestaurantTables.Services;
 using MiPos.Application.Typologies.Interfaces;
 using MiPos.Application.Typologies.Services;
 using MiPos.Infrastructure.Persistence;
@@ -125,6 +127,7 @@ builder.Services.AddScoped<IBranchService, BranchService>();
 builder.Services.AddScoped<ICategoryService, CategoryService>();
 builder.Services.AddScoped<IProductService, ProductService>();
 builder.Services.AddScoped<IInventoryService, InventoryService>();
+builder.Services.AddScoped<IRestaurantTableService, RestaurantTableService>();
 builder.Services.AddDbContext<IMiPosDbContext, MiPosDbContext>(options =>
 {
     var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");

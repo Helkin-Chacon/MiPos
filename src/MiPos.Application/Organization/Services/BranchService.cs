@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using MiPos.Application.Common.Exceptions;
 using MiPos.Application.Common.Interfaces;
@@ -13,8 +12,6 @@ namespace MiPos.Application.Organization.Services;
 
 public class BranchService(IMiPosDbContext dbContext) : IBranchService
 {
-    private const int MaximumInitialTableCount = 1000;
-
     public async Task<List<BranchResponse>> GetBranchesByBusinessIdAsync(
         Guid businessId, Guid? branchId, CancellationToken cancellationToken)
     {
@@ -42,10 +39,10 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
     public async Task<BranchResponse> CreateBranchAsync(
         Guid businessId, CreateBranchRequest request, CancellationToken cancellationToken)
     {
-        if (request.TableCount < 0 || request.TableCount > MaximumInitialTableCount)
+        if (request.TableCount < 0 || request.TableCount > RestaurantTable.MaximumBatchSize)
         {
             throw new BusinessValidationException("Cantidad de mesas inválida",
-                $"Ingresa una cantidad entre 0 y {MaximumInitialTableCount}.");
+                $"Ingresa una cantidad entre 0 y {RestaurantTable.MaximumBatchSize}.");
         }
 
         if (!request.UsesTables && request.TableCount > 0)
@@ -84,18 +81,7 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
         dbContext.Branches.Add(branch);
         for (var number = 1; number <= request.TableCount; number++)
         {
-            var code = number.ToString(CultureInfo.InvariantCulture);
-            dbContext.RestaurantTables.Add(new RestaurantTable
-            {
-                Id = Guid.NewGuid(),
-                BusinessId = businessId,
-                BranchId = branch.Id,
-                Code = code,
-                Name = $"Mesa {code}",
-                SortOrder = number,
-                CreatedAt = now,
-                UpdatedAt = now
-            });
+            dbContext.RestaurantTables.Add(RestaurantTable.CreateNumbered(businessId, branch.Id, number, number, now));
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);

@@ -11,6 +11,8 @@ using Microsoft.Extensions.Configuration;
 using MiPos.Api.Responses;
 using MiPos.Application.Organization.Requests;
 using MiPos.Application.Organization.Responses;
+using MiPos.Application.RestaurantTables.Requests;
+using MiPos.Application.RestaurantTables.Responses;
 using MiPos.Application.Typologies.Responses;
 using MiPos.Domain.Constants.Catalog;
 using MiPos.Domain.Constants.Identity;
@@ -321,12 +323,73 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         await setup.SaveChangesAsync();
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => concurrent.SaveChangesAsync());
         await AssertGeographyAsync(client, setup, business, branch, explicitTimeZone);
+        await AssertTableManagementAsync(client, business.Id, firstBranch.Id, north.Id, other.Id);
         await AssertPosSettingsAsync(api, client, firstBranch.Id, explicitTimeZone.Id);
         using var withTables = await client.PostAsJsonAsync(branchesPath,
             new { name = "Con mesas", usesTables = true, tableCount = 2 });
         var additionalBranch = await ReadAsync<BranchResponse>(withTables, HttpStatusCode.Created);
         Assert.Equal(2, await setup.RestaurantTables.CountAsync(table =>
             table.BusinessId == business.Id && table.BranchId == additionalBranch.Id));
+    }
+
+    private static async Task AssertTableManagementAsync(HttpClient client, Guid businessId, Guid branchId,
+        Guid northId, Guid foreignBusinessId)
+    {
+        const string tablesPath = "/api/v1/tables";
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", branchId);
+        using var listed = await client.GetAsync(tablesPath);
+        var tables = await ReadAsync<List<RestaurantTableResponse>>(listed, HttpStatusCode.OK);
+        Assert.Equal(new[] { "Mesa 1", "Mesa 2", "Mesa 3" }, tables.Select(table => table.Name));
+        Assert.All(tables, table => Assert.Equal(branchId, table.BranchId));
+
+        var table = tables[0];
+        var tablePath = $"{tablesPath}/{table.Id}";
+        var request = new UpdateRestaurantTableRequest
+        {
+            Code = tables[1].Code,
+            Name = "Mesa terraza",
+            SortOrder = 4,
+            IsActive = false,
+            Version = table.Version
+        };
+        using var duplicate = await client.PutAsJsonAsync(tablePath, request);
+        await ErrorHandlingTests.AssertApiError(duplicate, 409);
+
+        request.Code = "5";
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", northId);
+        using var wrongBranch = await client.PutAsJsonAsync(tablePath, request);
+        await ErrorHandlingTests.AssertApiError(wrongBranch, 404);
+
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", branchId);
+        using var updated = await client.PutAsJsonAsync(tablePath, request);
+        var result = await ReadAsync<RestaurantTableResponse>(updated, HttpStatusCode.OK);
+        Assert.Equal((request.Code, request.Name, request.SortOrder, false, table.Version + 1),
+            (result.Code, result.Name, result.SortOrder, result.IsActive, result.Version));
+
+        using var stale = await client.PutAsJsonAsync(tablePath, request);
+        await ErrorHandlingTests.AssertApiError(stale, 409);
+
+        using var invalidCount = await client.PostAsJsonAsync(tablesPath, new { tableCount = 0 });
+        await ErrorHandlingTests.AssertApiError(invalidCount, 400);
+
+        using var created = await client.PostAsJsonAsync(tablesPath, new { tableCount = 2 });
+        var added = await ReadAsync<List<RestaurantTableResponse>>(created, HttpStatusCode.Created);
+        Assert.Equal(new[] { "Mesa 6", "Mesa 7" }, added.Select(item => item.Name));
+        Assert.Equal(new[] { 5, 6 }, added.Select(item => item.SortOrder));
+        Assert.All(added, item =>
+        {
+            Assert.Equal(branchId, item.BranchId);
+            Assert.True(item.IsActive);
+        });
+
+        using var relisted = await client.GetAsync(tablesPath);
+        Assert.Equal(5, (await ReadAsync<List<RestaurantTableResponse>>(relisted, HttpStatusCode.OK)).Count);
+
+        MiPosApiFactory.SetScopeHeader(client, "X-Business-Id", foreignBusinessId);
+        using var foreign = await client.GetAsync(tablesPath);
+        await ErrorHandlingTests.AssertApiError(foreign, 404);
+        MiPosApiFactory.SetScopeHeader(client, "X-Business-Id", businessId);
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", null);
     }
 
     private static async Task AssertPosSettingsAsync(WebApplicationFactory<Program> api, HttpClient client,
@@ -385,6 +448,9 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         var branch = await ReadAsync<BranchResponse>(branchRead, HttpStatusCode.OK);
         Assert.False(branch.UsesTables);
         Assert.Equal("Calle 10", branch.Address);
+
+        using var tablesDisabled = await client.PostAsJsonAsync("/api/v1/tables", new { tableCount = 1 });
+        await ErrorHandlingTests.AssertApiError(tablesDisabled, 422);
 
         using var stale = await client.PutAsJsonAsync(path, request);
         await ErrorHandlingTests.AssertApiError(stale, 409);

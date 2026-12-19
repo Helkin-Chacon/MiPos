@@ -288,7 +288,6 @@ Each table may have:
 
 - Code
 - Name
-- Optional capacity
 - Display order
 - Active status
 

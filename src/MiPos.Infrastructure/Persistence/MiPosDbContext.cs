@@ -64,6 +64,8 @@ public class MiPosDbContext(DbContextOptions<MiPosDbContext> options)
         {
             switch (error.ConstraintName)
             {
+                case RestaurantTableConfiguration.BranchCodeIndexName:
+                    throw new ConflictException("Código de mesa duplicado", "Ese código de mesa ya está en uso en la sede.");
                 case UserConfiguration.UsernameIndexName:
                     throw new ConflictException("Usuario duplicado", "Ese nombre de usuario ya está en uso.");
                 case CategoryConfiguration.BusinessCodeIndexName:

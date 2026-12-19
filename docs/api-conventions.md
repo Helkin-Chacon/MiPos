@@ -331,6 +331,25 @@ starting at Mesa 1. The count defaults to zero and has a limit of 1000
 per request. A positive count with `usesTables: false` returns 422.
 The branch and its tables are saved together.
 
+### Restaurant table management
+
+`GET /api/v1/tables` (GetTables) returns all tables for the active branch in
+`data`, including inactive tables, ordered by `sortOrder` and then `code`.
+Table operations require `X-Business-Id` and `X-Branch-Id` and validate
+that the branch is available to the authenticated user.
+
+`POST /api/v1/tables` (CreateTables) requires `SETTINGS_ACCESS` and accepts
+only `tableCount` (1 through 1000). The branch must have table management
+enabled. The API creates the tables together, appends them in display order,
+and generates distinct codes and names. It returns 201 with the created tables
+in `data`. The count represents new tables to add to the branch.
+
+`PUT /api/v1/tables/{tableId}` (UpdateTable) requires `SETTINGS_ACCESS` and
+accepts `code`, `name`, `sortOrder`, `isActive`, and the last read `version`.
+It returns the updated table with its new version in `data`. Duplicate codes
+within the branch and stale versions return 409. Table occupancy is derived
+from orders and is outside these configuration operations.
+
 ### Business registration modes
 
 `POST /api/v1/businesses` accepts `inventoryMode` (0 Disabled, 1 Shared,
