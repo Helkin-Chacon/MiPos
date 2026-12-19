@@ -5,6 +5,7 @@ using MiPos.Application.Catalog.Responses;
 using MiPos.Application.Common.Exceptions;
 using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Common.Responses;
+using MiPos.Application.Identity.Interfaces;
 using MiPos.Application.Inventory.Interfaces;
 using MiPos.Application.Organization.Interfaces;
 using MiPos.Domain.Constants.Catalog;
@@ -15,7 +16,7 @@ using MiPos.Domain.Enums.Typologies;
 namespace MiPos.Application.Catalog.Services;
 
 public class ProductService(IMiPosDbContext dbContext, ICategoryService categoryService, IInventoryService inventoryService,
-    IBranchService branchService)
+    IBranchService branchService, IProfileService profiles)
     : IProductService
 {
     private const decimal MaximumDecimalValue = 99999999999999.9999m;
@@ -24,6 +25,65 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
 
     public Task<PagedResponse<ProductResponse>> GetProductsAsync(Guid businessId, Guid? branchId, ProductListRequest request, CancellationToken cancellationToken) =>
         ListProductsAsync(BusinessProducts(businessId), request, cancellationToken, branchId);
+
+    public async Task<List<SellableCategoryResponse>> GetSellableProductsAsync(Guid businessId, Guid branchId,
+        string? search, Guid? categoryId, CancellationToken cancellationToken)
+    {
+        var profile = await profiles.GetCurrentUserAsync(cancellationToken);
+        if (profile.BusinessId != businessId || !profile.Branches.Any(branch => branch.Id == branchId))
+        {
+            throw new NotFoundException("Sede no encontrada", "No existe una sede disponible con ese identificador.");
+        }
+
+        await branchService.FindBranchAsync(businessId, branchId, cancellationToken);
+        var products = BusinessProducts(businessId);
+        if (categoryId is Guid selectedCategory)
+        {
+            products = products.Where(product => product.CategoryId == selectedCategory);
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            var name = term.ToUpperInvariant();
+            products = products.Where(product => product.Name.ToUpper().Contains(name) || product.Barcode == term);
+        }
+
+        var rows = await (
+            from product in SellableProducts(products, branchId)
+            join category in dbContext.Categories.AsNoTracking().Where(category => category.BusinessId == businessId)
+                on product.CategoryId equals (Guid?)category.Id
+            orderby category.SortOrder, category.Name, category.Id, product.Name, product.Id
+            select new
+            {
+                CategoryId = category.Id,
+                CategoryName = category.Name,
+                Product = new SellableProductResponse
+                {
+                    Id = product.Id,
+                    Name = product.Name,
+                    Barcode = product.Barcode,
+                    Price = product.Price!.Value
+                }
+            }).ToListAsync(cancellationToken);
+
+        return rows.GroupBy(row => new { row.CategoryId, row.CategoryName })
+            .Select(category => new SellableCategoryResponse
+            {
+                Id = category.Key.CategoryId,
+                Name = category.Key.CategoryName,
+                Products = category.Select(row => row.Product).ToList()
+            }).ToList();
+    }
+
+    public Task<List<ProductResponse>> GetSellableProductsByIdsAsync(Guid businessId, Guid branchId,
+        IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken) =>
+        SellableProducts(BusinessProducts(businessId).Where(product => productIds.Contains(product.Id)), branchId)
+            .ToListAsync(cancellationToken);
+
+    private IQueryable<ProductResponse> SellableProducts(IQueryable<Product> products, Guid branchId) =>
+        ProjectProducts(products.AsNoTracking().Where(product => product.IsActive && product.IsSellable), branchId)
+            .Where(product => product.Price.HasValue);
 
     public async Task<ProductResponse> GetProductAsync(Guid businessId, Guid? branchId, Guid productId, CancellationToken cancellationToken)
     {

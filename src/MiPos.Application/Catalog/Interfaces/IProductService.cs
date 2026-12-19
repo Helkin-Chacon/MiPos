@@ -7,6 +7,10 @@ namespace MiPos.Application.Catalog.Interfaces;
 public interface IProductService
 {
     Task<PagedResponse<ProductResponse>> GetProductsAsync(Guid businessId, Guid? branchId, ProductListRequest request, CancellationToken cancellationToken);
+    Task<List<SellableCategoryResponse>> GetSellableProductsAsync(Guid businessId, Guid branchId,
+        string? search, Guid? categoryId, CancellationToken cancellationToken);
+    Task<List<ProductResponse>> GetSellableProductsByIdsAsync(Guid businessId, Guid branchId, IReadOnlyCollection<Guid> productIds,
+        CancellationToken cancellationToken);
     Task<ProductResponse> GetProductAsync(Guid businessId, Guid? branchId, Guid productId, CancellationToken cancellationToken);
     Task<ProductResponse> GetProductByBarcodeAsync(Guid businessId, Guid? branchId, string barcode, CancellationToken cancellationToken);
     Task<ProductResponse> CreateProductAsync(Guid businessId, Guid? branchId, CreateProductRequest request, CancellationToken cancellationToken);

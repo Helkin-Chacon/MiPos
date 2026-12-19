@@ -26,6 +26,17 @@ public class ProductsController(IProductService service, OperationContext operat
         return Ok(new ApiResponse<PagedResponse<ProductResponse>> { Data = products });
     }
 
+    [HttpGet("sellable")]
+    [OperationHeaders(BranchHeader.Required)]
+    [EndpointName("GetSellableProducts")]
+    public async Task<ActionResult<ApiResponse<List<SellableCategoryResponse>>>> GetSellableProducts(
+        [FromQuery] string? search, [FromQuery] Guid? categoryId, CancellationToken cancellationToken)
+    {
+        var categories = await service.GetSellableProductsAsync(operationContext.RequireBusinessId(),
+            operationContext.RequireBranchId(), search, categoryId, cancellationToken);
+        return Ok(new ApiResponse<List<SellableCategoryResponse>> { Data = categories });
+    }
+
     [HttpGet("{productId:guid}")]
     [EndpointName("GetProductById")]
     public async Task<ActionResult<ApiResponse<ProductResponse>>> GetProductById(

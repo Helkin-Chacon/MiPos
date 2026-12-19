@@ -8,8 +8,10 @@ using MiPos.Application.Catalog.Requests;
 using MiPos.Application.Catalog.Responses;
 using MiPos.Application.Common.Responses;
 using MiPos.Application.Inventory.Responses;
+using MiPos.Application.Orders.Responses;
 using MiPos.Application.Organization.Requests;
 using MiPos.Application.Organization.Responses;
+using MiPos.Application.RestaurantTables.Responses;
 using MiPos.Domain.Constants.Catalog;
 using MiPos.Domain.Constants.Identity;
 using MiPos.Domain.Entities.Organization;
@@ -433,7 +435,7 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
         using var categoryCreated = await client.PostAsJsonAsync("/api/v1/categories", new { code = "CAFES", name = "Cafés" });
         var category = await ReadAsync<CategoryResponse>(categoryCreated, HttpStatusCode.Created);
         MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", registration.BranchId);
-        var request = NewProduct(category.Id, "Café compartido");
+        var request = NewProduct(category.Id, "Café compartido", "00123");
         request.TracksInventory = true;
         request.InventoryQuantity = 10m;
         using var created = await client.PostAsJsonAsync(ProductsPath, request);
@@ -441,7 +443,7 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
         Assert.Equal(5000m, product.Price);
         Assert.Equal(10m, product.InventoryQuantity);
 
-        using var branchCreated = await client.PostAsJsonAsync("/api/v1/branches", new { name = "Norte" });
+        using var branchCreated = await client.PostAsJsonAsync("/api/v1/branches", new { name = "Norte", usesTables = true, tableCount = 1 });
         var north = await ReadAsync<BranchResponse>(branchCreated, HttpStatusCode.Created);
         MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", north.Id);
         var productPath = $"{ProductsPath}/{product.Id}";
@@ -449,17 +451,21 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
         var northProduct = await ReadAsync<ProductResponse>(pending, HttpStatusCode.OK);
         Assert.Null(northProduct.Price);
         Assert.Equal(10m, northProduct.InventoryQuantity);
+        using var pendingCatalog = await client.GetAsync($"{ProductsPath}/sellable");
+        Assert.Empty(await ReadAsync<List<SellableCategoryResponse>>(pendingCatalog, HttpStatusCode.OK));
 
         using var priced = await client.PutAsJsonAsync(productPath, new UpdateProductRequest
         {
             Name = product.Name,
             CategoryId = category.Id,
             UnitOfMeasureId = product.UnitOfMeasureId,
+            Barcode = product.Barcode,
             Price = 6000m,
             IsSellable = true,
             IsActive = true
         });
         Assert.Equal(6000m, (await ReadAsync<ProductResponse>(priced, HttpStatusCode.OK)).Price);
+        await AssertTableOrderAsync(client, dbContext, product, category.Id);
 
         var movementsPath = $"/api/v1/inventory/{product.Id}/movements";
         using var outbound = await client.PostAsJsonAsync(movementsPath,
@@ -478,6 +484,72 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
         using var history = await client.GetAsync(movementsPath);
         var movements = (await ReadAsync<PagedResponse<InventoryMovementResponse>>(history, HttpStatusCode.OK)).Items;
         Assert.Contains(movements, item => item.Id == movement.Id && item.BranchId == north.Id);
+    }
+
+    private static async Task AssertTableOrderAsync(HttpClient client, MiPosDbContext database, ProductResponse product, Guid categoryId)
+    {
+        const string tablesPath = "/api/v1/tables/operation";
+        const string ordersPath = "/api/v1/orders";
+        using var supplyCreated = await client.PostAsJsonAsync(ProductsPath, new CreateProductRequest
+        {
+            Name = "Insumo",
+            CategoryId = categoryId,
+            UnitOfMeasureId = (int)UnitOfMeasure.Unit,
+            IsSellable = false,
+            Price = 4000m
+        });
+        await ReadAsync<ProductResponse>(supplyCreated, HttpStatusCode.Created);
+        using var inactiveCreated = await client.PostAsJsonAsync(ProductsPath, NewProduct(categoryId, "Producto inactivo"));
+        var inactive = await ReadAsync<ProductResponse>(inactiveCreated, HttpStatusCode.Created);
+        await database.Products.Where(item => item.Id == inactive.Id)
+            .ExecuteUpdateAsync(items => items.SetProperty(item => item.IsActive, false));
+
+        using var comboCreated = await client.PostAsJsonAsync("/api/v1/combos", new CreateComboRequest
+        {
+            Name = "Combo café",
+            Price = 8000m,
+            Components = [new() { ProductId = product.Id, Quantity = 1 }]
+        });
+        var combo = (await ReadAsync<ComboResponse>(comboCreated, HttpStatusCode.Created)).Product;
+
+        using var catalog = await client.GetAsync($"{ProductsPath}/sellable");
+        var categories = await ReadAsync<List<SellableCategoryResponse>>(catalog, HttpStatusCode.OK);
+        Assert.Equal(2, categories.Count);
+        Assert.Equal(6000m, Assert.Single(Assert.Single(categories, category => category.Id == categoryId).Products).Price);
+        Assert.Equal(combo.Id, Assert.Single(Assert.Single(categories, category => category.Id == combo.CategoryId).Products).Id);
+        using var byBarcode = await client.GetAsync($"{ProductsPath}/sellable?search=00123&categoryId={categoryId}");
+        Assert.Equal(product.Id, Assert.Single(Assert.Single(
+            await ReadAsync<List<SellableCategoryResponse>>(byBarcode, HttpStatusCode.OK)).Products).Id);
+
+        using var available = await client.GetAsync(tablesPath);
+        var table = Assert.Single(await ReadAsync<List<OperationTableResponse>>(available, HttpStatusCode.OK));
+        Assert.True(table.IsAvailable);
+        Assert.Null(table.CurrentOrder);
+
+        var orderRequest = new
+        {
+            tableId = table.Id,
+            items = new[] { new { productId = product.Id, quantity = 2m }, new { productId = combo.Id, quantity = 1m } }
+        };
+        var attempts = await Task.WhenAll(client.PostAsJsonAsync(ordersPath, orderRequest),
+            client.PostAsJsonAsync(ordersPath, orderRequest));
+        using var first = attempts[0];
+        using var second = attempts[1];
+        var created = Assert.Single(attempts, response => response.StatusCode == HttpStatusCode.Created);
+        Assert.Single(attempts, response => response.StatusCode == HttpStatusCode.Conflict);
+        var order = await ReadAsync<OrderResponse>(created, HttpStatusCode.Created);
+        Assert.Equal(20000m, order.Total);
+        Assert.True(order.Number > 0);
+        Assert.Equal("00123", order.Items[0].Barcode);
+        Assert.Null(order.Items[1].Barcode);
+        Assert.NotNull(await database.Orders.Where(item => item.Id == order.Id).SelectMany(item => item.Items)
+            .Where(item => item.ProductId == combo.Id).Select(item => item.ComboComponentsSnapshot).SingleAsync());
+
+        using var occupied = await client.GetAsync(tablesPath);
+        var occupiedTable = Assert.Single(await ReadAsync<List<OperationTableResponse>>(occupied, HttpStatusCode.OK));
+        Assert.False(occupiedTable.IsAvailable);
+        Assert.Equal(order.Id, occupiedTable.CurrentOrder!.Id);
+        Assert.Equal(2, occupiedTable.CurrentOrder.Items.Count);
     }
 
     private static CreateProductRequest NewProduct(Guid categoryId, string name, string? barcode = null) => new()

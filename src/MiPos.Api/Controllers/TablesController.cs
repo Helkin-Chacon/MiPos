@@ -24,6 +24,15 @@ public class TablesController(IRestaurantTableService tables, OperationContext o
         return Ok(new ApiResponse<List<RestaurantTableResponse>> { Data = result });
     }
 
+    [HttpGet("operation")]
+    [EndpointName("GetOperationTables")]
+    public async Task<ActionResult<ApiResponse<List<OperationTableResponse>>>> GetOperationTables(CancellationToken cancellationToken)
+    {
+        var result = await tables.GetOperationTablesAsync(operationContext.RequireBusinessId(),
+            operationContext.RequireBranchId(), cancellationToken);
+        return Ok(new ApiResponse<List<OperationTableResponse>> { Data = result });
+    }
+
     [HttpPost]
     [Authorize(Policy = PermissionCodes.SettingsAccess)]
     [EndpointName("CreateTables")]

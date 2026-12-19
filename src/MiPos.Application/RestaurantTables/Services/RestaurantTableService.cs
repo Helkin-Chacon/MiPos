@@ -3,14 +3,17 @@ using Microsoft.EntityFrameworkCore;
 using MiPos.Application.Common.Exceptions;
 using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Identity.Interfaces;
+using MiPos.Application.Orders.Responses;
+using MiPos.Application.Organization.Interfaces;
 using MiPos.Application.RestaurantTables.Interfaces;
 using MiPos.Application.RestaurantTables.Requests;
 using MiPos.Application.RestaurantTables.Responses;
+using MiPos.Domain.Entities.Orders;
 using MiPos.Domain.Entities.RestaurantTables;
 
 namespace MiPos.Application.RestaurantTables.Services;
 
-public class RestaurantTableService(IMiPosDbContext dbContext, IProfileService profiles) : IRestaurantTableService
+public class RestaurantTableService(IMiPosDbContext dbContext, IProfileService profiles, IBranchService branches) : IRestaurantTableService
 {
     public async Task<List<RestaurantTableResponse>> GetTablesAsync(Guid businessId, Guid branchId,
         CancellationToken cancellationToken)
@@ -20,6 +23,36 @@ public class RestaurantTableService(IMiPosDbContext dbContext, IProfileService p
             .OrderBy(table => table.SortOrder).ThenBy(table => table.Code).ThenBy(table => table.Id)
             .ToListAsync(cancellationToken);
         return tables.ConvertAll(ToResponse);
+    }
+
+    public async Task<List<OperationTableResponse>> GetOperationTablesAsync(Guid businessId, Guid branchId,
+        CancellationToken cancellationToken)
+    {
+        await EnsureBranchAccessAsync(businessId, branchId, cancellationToken);
+        var branch = await branches.FindBranchAsync(businessId, branchId, cancellationToken);
+        if (!branch.UsesTables)
+        {
+            return [];
+        }
+
+        var tables = await BranchTables(businessId, branchId).AsNoTracking()
+            .Where(table => table.IsActive)
+            .OrderBy(table => table.SortOrder).ThenBy(table => table.Code).ThenBy(table => table.Id)
+            .Select(table => new OperationTableResponse { Id = table.Id, Code = table.Code, Name = table.Name })
+            .ToListAsync(cancellationToken);
+        var tableIds = tables.Select(table => table.Id).ToArray();
+        var openOrders = await dbContext.Orders.AsNoTracking().Include(order => order.Items)
+            .Where(order => order.BusinessId == businessId && order.BranchId == branchId && order.Status == Order.OpenStatus &&
+                order.RestaurantTableId.HasValue && tableIds.Contains(order.RestaurantTableId.Value))
+            .ToDictionaryAsync(order => order.RestaurantTableId!.Value, OrderResponseMapper.ToResponse, cancellationToken);
+
+        foreach (var table in tables)
+        {
+            table.CurrentOrder = openOrders.GetValueOrDefault(table.Id);
+            table.IsAvailable = table.CurrentOrder is null;
+        }
+
+        return tables;
     }
 
     public async Task<List<RestaurantTableResponse>> CreateTablesAsync(Guid businessId, Guid branchId,

@@ -7,6 +7,8 @@ public interface IRestaurantTableService
 {
     Task<List<RestaurantTableResponse>> GetTablesAsync(Guid businessId, Guid branchId, CancellationToken cancellationToken);
 
+    Task<List<OperationTableResponse>> GetOperationTablesAsync(Guid businessId, Guid branchId, CancellationToken cancellationToken);
+
     Task<List<RestaurantTableResponse>> CreateTablesAsync(Guid businessId, Guid branchId,
         CreateRestaurantTablesRequest request, CancellationToken cancellationToken);
 

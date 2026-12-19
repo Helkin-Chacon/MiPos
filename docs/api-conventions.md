@@ -383,6 +383,26 @@ It returns the updated table with its new version in `data`. Duplicate codes
 within the branch and stale versions return 409. Table occupancy is derived
 from orders and is outside these configuration operations.
 
+### Selling catalog and table orders
+
+These endpoints use the authenticated user's business and branch scope.
+
+- `GET /api/v1/products/sellable` (GetSellableProducts) returns categories
+  in `data` with an embedded `products` list. Products and fixed combos
+  must be active, sellable, and priced in the selected branch's price scope.
+  Categories with zero matching items are omitted. `search` accepts a name
+  or exact barcode, and `categoryId` filters the categories.
+- `GET /api/v1/tables/operation` (GetOperationTables) returns active tables
+  ordered for the POS. Each row includes `isAvailable` and `currentOrder`.
+  An open order includes its active lines and total. A free table has
+  `currentOrder: null`.
+- `POST /api/v1/orders` (CreateOrder) accepts `tableId` and a nonempty
+  `items` list of `productId` and `quantity`. It creates an open dine-in
+  order and its lines together and returns 201 with the order in `data`.
+  The API freezes the effective price, optional barcode and combo composition.
+  An already occupied table returns 409. The line total is quantity times
+  unit price, rounded to two decimals for the initial table assignment flow.
+
 ### Business registration modes
 
 `POST /api/v1/businesses` accepts `inventoryMode` (0 Disabled, 1 Shared,

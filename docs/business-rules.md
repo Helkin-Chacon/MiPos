@@ -342,7 +342,7 @@ cash register session.
 
 Each order item must preserve the relevant product information:
 
-- Product code
+- Product barcode, when available
 - Product name
 - Quantity
 - Unit of measure
