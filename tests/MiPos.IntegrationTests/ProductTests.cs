@@ -526,10 +526,22 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
         Assert.True(table.IsAvailable);
         Assert.Null(table.CurrentOrder);
 
+        var invalidNotesRequest = new
+        {
+            tableId = table.Id,
+            items = new[] { new { productId = product.Id, quantity = 1m, notes = new string('a', 501) } }
+        };
+        using var invalidNotes = await client.PostAsJsonAsync(ordersPath, invalidNotesRequest);
+        await ErrorHandlingTests.AssertApiError(invalidNotes, 422);
+
         var orderRequest = new
         {
             tableId = table.Id,
-            items = new[] { new { productId = product.Id, quantity = 2m }, new { productId = combo.Id, quantity = 1m } }
+            items = new[]
+            {
+                new { productId = product.Id, quantity = 2m, notes = "  Sin cebolla, por favor.  " },
+                new { productId = combo.Id, quantity = 1m, notes = "   " }
+            }
         };
         var attempts = await Task.WhenAll(client.PostAsJsonAsync(ordersPath, orderRequest),
             client.PostAsJsonAsync(ordersPath, orderRequest));
@@ -541,15 +553,21 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
         Assert.Equal(20000m, order.Total);
         Assert.True(order.Number > 0);
         Assert.Equal("00123", order.Items[0].Barcode);
+        Assert.Equal("Sin cebolla, por favor.", order.Items[0].Notes);
         Assert.Null(order.Items[1].Barcode);
+        Assert.Null(order.Items[1].Notes);
         Assert.NotNull(await database.Orders.Where(item => item.Id == order.Id).SelectMany(item => item.Items)
             .Where(item => item.ProductId == combo.Id).Select(item => item.ComboComponentsSnapshot).SingleAsync());
+        Assert.Equal("Sin cebolla, por favor.", await database.Orders.Where(item => item.Id == order.Id)
+            .SelectMany(item => item.Items).Where(item => item.ProductId == product.Id).Select(item => item.Notes).SingleAsync());
 
         using var occupied = await client.GetAsync(tablesPath);
         var occupiedTable = Assert.Single(await ReadAsync<List<OperationTableResponse>>(occupied, HttpStatusCode.OK));
         Assert.False(occupiedTable.IsAvailable);
         Assert.Equal(order.Id, occupiedTable.CurrentOrder!.Id);
         Assert.Equal(2, occupiedTable.CurrentOrder.Items.Count);
+        Assert.Equal("Sin cebolla, por favor.", occupiedTable.CurrentOrder.Items[0].Notes);
+        Assert.Null(occupiedTable.CurrentOrder.Items[1].Notes);
     }
 
     private static CreateProductRequest NewProduct(Guid categoryId, string name, string? barcode = null) => new()

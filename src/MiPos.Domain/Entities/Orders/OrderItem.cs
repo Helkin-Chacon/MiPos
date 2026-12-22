@@ -17,6 +17,7 @@ public class OrderItem
     public decimal UnitPrice { get; set; }
     public decimal LineSubtotal { get; set; }
     public decimal LineTotal { get; set; }
+    public string? Notes { get; set; }
     public string? ComboComponentsSnapshot { get; set; }
     public string Status { get; set; } = ActiveStatus;
     public DateTime CreatedAt { get; set; }

@@ -1036,6 +1036,10 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("line_total");
 
+                    b.Property<string>("Notes")
+                        .HasColumnType("varchar")
+                        .HasColumnName("notes");
+
                     b.Property<Guid>("OrderId")
                         .HasColumnType("uuid")
                         .HasColumnName("order_id");
