@@ -10,6 +10,7 @@ public class ProductResponse
     public int ProductTypeId { get; set; }
     public int UnitOfMeasureId { get; set; }
     public string? Barcode { get; set; }
+    public bool HasImage { get; set; }
     public bool IsSellable { get; set; }
     public bool IsActive { get; set; }
     public decimal? Price { get; set; }

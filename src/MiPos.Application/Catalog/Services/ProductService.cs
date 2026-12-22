@@ -63,7 +63,9 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
                     Id = product.Id,
                     Name = product.Name,
                     Barcode = product.Barcode,
-                    Price = product.Price!.Value
+                    Price = product.Price!.Value,
+                    HasImage = product.HasImage,
+                    UpdatedAt = product.UpdatedAt
                 }
             }).ToListAsync(cancellationToken);
 
@@ -80,6 +82,17 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
         IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken) =>
         SellableProducts(BusinessProducts(businessId).Where(product => productIds.Contains(product.Id)), branchId)
             .ToListAsync(cancellationToken);
+
+    public Task<List<ProductImageResponse>> GetProductImagesAsync(Guid businessId, IReadOnlyCollection<Guid> productIds,
+        CancellationToken cancellationToken)
+    {
+        var ids = productIds.Where(id => id != Guid.Empty).Distinct().ToArray();
+        return dbContext.Products.AsNoTracking()
+            .Where(product => product.BusinessId == businessId && product.DeletedAt == null && ids.Contains(product.Id) &&
+                product.ImagePath != null && product.ImagePath != "")
+            .Select(product => new ProductImageResponse { ProductId = product.Id, ImageBase64 = product.ImagePath! })
+            .ToListAsync(cancellationToken);
+    }
 
     private IQueryable<ProductResponse> SellableProducts(IQueryable<Product> products, Guid branchId) =>
         ProjectProducts(products.AsNoTracking().Where(product => product.IsActive && product.IsSellable), branchId)
@@ -103,7 +116,9 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
     {
         var productTypeId = request.ProductTypeId ?? (int)ProductType.Product;
         await ValidateProductAsync(businessId, request, productTypeId, null, cancellationToken);
+        var imagePath = ProductImageNormalizer.Normalize(request.ImageBase64);
         var product = NewProduct(businessId, request, productTypeId);
+        product.ImagePath = imagePath;
 
         dbContext.Products.Add(product);
         await SavePriceAsync(product, branchId, request.Price, cancellationToken);
@@ -129,9 +144,11 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
 
         var productTypeId = request.ProductTypeId ?? product.ProductTypeId;
         await ValidateProductAsync(businessId, request, productTypeId, product.CategoryId, cancellationToken);
+        var imagePath = ProductImageNormalizer.NormalizeForUpdate(request.ImageBase64, product.ImagePath);
 
         product.Name = request.Name.Trim();
         product.Description = NormalizeOptional(request.Description);
+        product.ImagePath = imagePath;
         product.CategoryId = request.CategoryId;
         product.ProductTypeId = productTypeId;
         product.UnitOfMeasureId = request.UnitOfMeasureId;
@@ -402,6 +419,7 @@ public class ProductService(IMiPosDbContext dbContext, ICategoryService category
             ProductTypeId = product.ProductTypeId,
             UnitOfMeasureId = product.UnitOfMeasureId,
             Barcode = product.Barcode,
+            HasImage = product.ImagePath != null && product.ImagePath != "",
             IsSellable = product.IsSellable,
             IsActive = product.IsActive,
             Price = business.PriceMode == PriceMode.Shared ? product.Price : branchPrice == null ? null : branchPrice.Price,

@@ -55,6 +55,16 @@ public class ProductsController(IProductService service, OperationContext operat
         return Ok(new ApiResponse<ProductResponse> { Data = product });
     }
 
+    [HttpPost("images")]
+    [EndpointName("GetProductImages")]
+    public async Task<ActionResult<ApiResponse<List<ProductImageResponse>>>> GetProductImages(
+        GetProductImagesRequest request, CancellationToken cancellationToken)
+    {
+        var images = await service.GetProductImagesAsync(operationContext.RequireBusinessId(), request.ProductIds,
+            cancellationToken);
+        return Ok(new ApiResponse<List<ProductImageResponse>> { Data = images });
+    }
+
     [Authorize(Policy = PermissionCodes.CatalogAccess)]
     [HttpPost]
     [EndpointName("CreateProduct")]

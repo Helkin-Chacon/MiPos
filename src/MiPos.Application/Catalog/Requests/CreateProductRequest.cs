@@ -8,6 +8,7 @@ public class CreateProductRequest
     public string Name { get; set; } = string.Empty;
 
     public string? Description { get; set; }
+    public string? ImageBase64 { get; set; }
     public Guid? CategoryId { get; set; }
     public int? ProductTypeId { get; set; }
     public int UnitOfMeasureId { get; set; }
