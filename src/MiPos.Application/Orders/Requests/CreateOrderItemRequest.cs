@@ -8,4 +8,6 @@ public class CreateOrderItemRequest
 
     [Range(typeof(decimal), "0.0001", "99999999999999.9999", ParseLimitsInInvariantCulture = true)]
     public decimal Quantity { get; set; }
+
+    public string? Notes { get; set; }
 }

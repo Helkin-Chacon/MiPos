@@ -28,6 +28,7 @@ internal class OrderItemConfiguration : IEntityTypeConfiguration<OrderItem>
         builder.Property(item => item.UnitPrice).HasColumnName("unit_price").HasPrecision(18, 4);
         builder.Property(item => item.LineSubtotal).HasColumnName("line_subtotal").HasPrecision(18, 2);
         builder.Property(item => item.LineTotal).HasColumnName("line_total").HasPrecision(18, 2);
+        builder.Property(item => item.Notes).HasColumnName("notes").HasColumnType("varchar");
         builder.Property(item => item.ComboComponentsSnapshot).HasColumnName("combo_components_snapshot").HasColumnType("jsonb");
         builder.Property(item => item.Status).HasColumnName("status").HasColumnType("varchar");
         builder.Property(item => item.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");

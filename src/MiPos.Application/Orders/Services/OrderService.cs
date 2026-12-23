@@ -20,6 +20,7 @@ public class OrderService(IMiPosDbContext dbContext, IProductService products, I
     : IOrderService
 {
     private const decimal MaximumLineTotal = 9999999999999999.99m;
+    private const int MaximumNotesLength = 500;
 
     public async Task<OrderResponse> CreateOrderAsync(Guid businessId, Guid branchId, CreateOrderRequest request,
         CancellationToken cancellationToken)
@@ -46,6 +47,12 @@ public class OrderService(IMiPosDbContext dbContext, IProductService products, I
             item is null || item.ProductId == Guid.Empty || item.Quantity <= 0 || decimal.Round(item.Quantity, 4) != item.Quantity))
         {
             throw new BusinessValidationException("Pedido inválido", "Incluye productos y cantidades positivas con hasta cuatro decimales.");
+        }
+
+        if (request.Items.Any(item => item.Notes?.Trim().Length > MaximumNotesLength))
+        {
+            throw new BusinessValidationException("Indicaciones inválidas",
+                $"Las indicaciones por producto no pueden superar {MaximumNotesLength} caracteres.");
         }
 
         var productIds = request.Items.Select(item => item.ProductId).Distinct().ToArray();
@@ -114,6 +121,7 @@ public class OrderService(IMiPosDbContext dbContext, IProductService products, I
                 UnitPrice = unitPrice,
                 LineSubtotal = lineTotal,
                 LineTotal = lineTotal,
+                Notes = NormalizeNotes(requestedItem.Notes),
                 ComboComponentsSnapshot = snapshots.GetValueOrDefault(product.Id),
                 CreatedAt = now,
                 UpdatedAt = now
@@ -123,6 +131,12 @@ public class OrderService(IMiPosDbContext dbContext, IProductService products, I
         dbContext.Orders.Add(order);
         await dbContext.SaveChangesAsync(cancellationToken);
         return OrderResponseMapper.ToResponse(order);
+    }
+
+    private static string? NormalizeNotes(string? notes)
+    {
+        var trimmed = notes?.Trim();
+        return string.IsNullOrEmpty(trimmed) ? null : trimmed;
     }
 
     private async Task<(Branch Branch, UserProfileResponse Profile)> GetBranchContextAsync(Guid businessId, Guid branchId,

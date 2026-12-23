@@ -16,7 +16,8 @@ internal static class OrderResponseMapper
                 UnitOfMeasureCode = item.UnitOfMeasureCode,
                 Quantity = item.Quantity,
                 UnitPrice = item.UnitPrice,
-                LineTotal = item.LineTotal
+                LineTotal = item.LineTotal,
+                Notes = item.Notes
             }).ToList();
 
         return new OrderResponse
