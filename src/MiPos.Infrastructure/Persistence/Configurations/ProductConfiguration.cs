@@ -27,7 +27,6 @@ internal class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(item => item.ImagePath).HasColumnName("image_path").HasColumnType("varchar");
         builder.Property(item => item.UnitOfMeasureId).HasColumnName("unit_of_measure_id");
         builder.Property(item => item.Price).HasColumnName("price").HasPrecision(18, 4);
-        builder.Property(item => item.TracksInventory).HasColumnName("tracks_inventory").HasDefaultValue(false);
         builder.Property(item => item.IsSellable).HasColumnName("is_sellable").HasDefaultValue(true);
         builder.Property(item => item.TaxCode).HasColumnName("tax_code").HasColumnType("varchar");
         builder.Property(item => item.TaxRate).HasColumnName("tax_rate").HasPrecision(7, 4);

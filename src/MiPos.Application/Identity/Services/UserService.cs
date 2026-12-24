@@ -6,29 +6,36 @@ using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Identity.Interfaces;
 using MiPos.Application.Identity.Requests;
 using MiPos.Application.Identity.Responses;
+using MiPos.Application.Organization.Interfaces;
 using MiPos.Domain.Constants.Identity;
 using MiPos.Domain.Entities.Identity;
 
 namespace MiPos.Application.Identity.Services;
 
-public class UserService(IMiPosDbContext dbContext, IRequestContext requestContext, IPasswordHasher<User> passwordHasher)
+public class UserService(IMiPosDbContext dbContext, IRequestContext requestContext,
+    IPasswordHasher<User> passwordHasher, IBranchService branches)
     : IUserService
 {
-    public Task<List<UserResponse>> GetUsersAsync(CancellationToken cancellationToken) =>
-        QueryUserDetails(null).ToListAsync(cancellationToken);
+    public Task<bool> IsSuperAdminAsync(CancellationToken cancellationToken) =>
+        QueryCurrentSuperAdmin().AnyAsync(cancellationToken);
 
-    public async Task<UserResponse> GetUserByIdAsync(Guid userId, CancellationToken cancellationToken) =>
-        await QueryUserDetails(userId)
+    public Task<List<UserResponse>> GetUsersAsync(Guid businessId, Guid? branchId, CancellationToken cancellationToken)
+        => QueryUserDetails(businessId, null, branchId).ToListAsync(cancellationToken);
+
+    public async Task<UserResponse> GetUserByIdAsync(Guid businessId, Guid? branchId, Guid userId, CancellationToken cancellationToken)
+        => await QueryUserDetails(businessId, userId, branchId)
             .SingleOrDefaultAsync(cancellationToken) ?? throw BusinessUserNotFound();
 
-    public async Task<UserResponse> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken)
+    public async Task<UserResponse> CreateUserAsync(Guid businessId, Guid branchId, CreateUserRequest request, CancellationToken cancellationToken)
     {
-        var role = await FindAssignableRoleAsync(request.RoleId!.Value, cancellationToken);
+        var role = await FindAssignableRoleAsync(businessId, request.RoleId!.Value, cancellationToken);
         await EnsureRoleAssignmentAllowedAsync(role, cancellationToken);
+        await branches.FindBranchAsync(businessId, branchId, cancellationToken);
         var user = new User
         {
             Id = Guid.NewGuid(),
-            BusinessId = requestContext.BusinessId,
+            BusinessId = businessId,
+            BranchId = branchId,
             RoleId = role.Id,
             Username = request.Username.Trim(),
             NormalizedUsername = User.NormalizeUsername(request.Username),
@@ -45,6 +52,7 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
         return new UserResponse
         {
             Id = user.Id,
+            BranchId = user.BranchId,
             Username = user.Username,
             FirstName = user.FirstName,
             LastName = user.LastName,
@@ -56,12 +64,12 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
         };
     }
 
-    public async Task UpdateUserAsync(Guid userId, UpdateUserRequest request, CancellationToken cancellationToken)
+    public async Task UpdateUserAsync(Guid businessId, Guid? branchId, Guid userId, UpdateUserRequest request, CancellationToken cancellationToken)
     {
         await using var transaction = await dbContext.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-        var user = await FindBusinessUserAsync(userId, cancellationToken);
+        var user = await FindBusinessUserAsync(businessId, branchId, userId, cancellationToken);
         await EnsureUserIsEditableAsync(user, cancellationToken);
-        var role = await FindAssignableRoleAsync(request.RoleId!.Value, cancellationToken);
+        var role = await FindAssignableRoleAsync(businessId, request.RoleId!.Value, cancellationToken);
         if (user.RoleId != role.Id)
         {
             await EnsureRoleAssignmentAllowedAsync(role, cancellationToken);
@@ -74,10 +82,10 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
         await transaction.CommitAsync(cancellationToken);
     }
 
-    public async Task UpdateUserStatusAsync(Guid userId, bool isActive, CancellationToken cancellationToken)
+    public async Task UpdateUserStatusAsync(Guid businessId, Guid? branchId, Guid userId, bool isActive, CancellationToken cancellationToken)
     {
         await using var transaction = await dbContext.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-        var user = await FindBusinessUserAsync(userId, cancellationToken);
+        var user = await FindBusinessUserAsync(businessId, branchId, userId, cancellationToken);
         await EnsureUserIsEditableAsync(user, cancellationToken);
         if (user.IsActive == isActive)
         {
@@ -86,7 +94,7 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
 
         if (isActive)
         {
-            await FindAssignableRoleAsync(user.RoleId, cancellationToken);
+            await FindAssignableRoleAsync(businessId, user.RoleId, cancellationToken);
         }
         else
         {
@@ -102,21 +110,23 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
         await transaction.CommitAsync(cancellationToken);
     }
 
-    private IQueryable<UserResponse> QueryUserDetails(Guid? userId)
+    private IQueryable<UserResponse> QueryUserDetails(Guid businessId, Guid? userId, Guid? branchId)
     {
         var actorId = requestContext.UserId;
         var superAdmin = QueryCurrentSuperAdmin();
 
-        return from user in QueryBusinessUsers().AsNoTracking()
+        return from user in QueryBusinessUsers(businessId).AsNoTracking()
                join role in dbContext.Roles on new { user.RoleId, user.BusinessId }
                    equals new { RoleId = role.Id, role.BusinessId }
-               where (userId.HasValue ? user.Id == userId.Value : role.Code != RoleCodes.SuperAdmin)
+               where (!branchId.HasValue || user.BranchId == branchId)
+                   && (userId.HasValue ? user.Id == userId.Value : role.Code != RoleCodes.SuperAdmin)
                    && ((role.Code != RoleCodes.Administrator && role.Code != RoleCodes.SuperAdmin)
                        || user.Id == actorId || superAdmin.Any())
                orderby user.NormalizedUsername
                select new UserResponse
                {
                    Id = user.Id,
+                   BranchId = user.BranchId,
                    Username = user.Username,
                    FirstName = user.FirstName,
                    LastName = user.LastName,
@@ -128,19 +138,16 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
                };
     }
 
-    private IQueryable<User> QueryBusinessUsers()
-    {
-        var businessId = requestContext.BusinessId;
-        return dbContext.Users.Where(user => user.BusinessId == businessId && user.DeletedAt == null);
-    }
+    private IQueryable<User> QueryBusinessUsers(Guid businessId) =>
+        dbContext.Users.Where(user => user.BusinessId == businessId && user.DeletedAt == null);
 
-    private async Task<User> FindBusinessUserAsync(Guid userId, CancellationToken cancellationToken) =>
-        await QueryBusinessUsers().SingleOrDefaultAsync(user => user.Id == userId, cancellationToken)
-            ?? throw BusinessUserNotFound();
+    private async Task<User> FindBusinessUserAsync(Guid businessId, Guid? branchId, Guid userId,
+        CancellationToken cancellationToken) =>
+        await QueryBusinessUsers(businessId).SingleOrDefaultAsync(user => user.Id == userId &&
+            (!branchId.HasValue || user.BranchId == branchId), cancellationToken) ?? throw BusinessUserNotFound();
 
-    private async Task<Role> FindAssignableRoleAsync(Guid roleId, CancellationToken cancellationToken)
+    private async Task<Role> FindAssignableRoleAsync(Guid businessId, Guid roleId, CancellationToken cancellationToken)
     {
-        var businessId = requestContext.BusinessId;
         return await dbContext.Roles.AsNoTracking().SingleOrDefaultAsync(role =>
             role.Id == roleId && role.BusinessId == businessId && role.IsActive && role.DeletedAt == null, cancellationToken)
             ?? throw new BusinessValidationException("Rol inválido", "Selecciona un rol activo del negocio.");
@@ -162,11 +169,11 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
     private IQueryable<Guid> QueryCurrentSuperAdmin()
     {
         var actorId = requestContext.UserId;
-        return from user in QueryBusinessUsers()
+        return from user in QueryBusinessUsers(requestContext.BusinessId)
                join role in dbContext.Roles on new { user.RoleId, user.BusinessId }
                    equals new { RoleId = role.Id, role.BusinessId }
                where user.Id == actorId && user.IsActive && role.IsActive && role.DeletedAt == null
-                   && role.Code == RoleCodes.SuperAdmin
+                   && user.BranchId == null && role.Code == RoleCodes.SuperAdmin
                select user.Id;
     }
 
@@ -201,7 +208,7 @@ public class UserService(IMiPosDbContext dbContext, IRequestContext requestConte
             role.IsActive && role.DeletedAt == null, cancellationToken);
 
         if (isAdministrator && !await (
-            from candidate in QueryBusinessUsers()
+            from candidate in QueryBusinessUsers(user.BusinessId)
             join role in dbContext.Roles on new { candidate.RoleId, candidate.BusinessId }
                 equals new { RoleId = role.Id, role.BusinessId }
             where candidate.Id != user.Id && candidate.IsActive && role.IsActive && role.DeletedAt == null &&

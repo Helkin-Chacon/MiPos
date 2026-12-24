@@ -109,9 +109,11 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
 
         using var response = await client.PostAsJsonAsync(LoginPath, new { username = first.Username.ToUpperInvariant(), password = firstPassword });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var envelope = await response.Content.ReadFromJsonAsync<ApiResponse<LoginResponse>>();
+        var envelope = await response.Content.ReadFromJsonAsync<ApiResponse<JsonElement>>();
         Assert.Null(envelope!.Error);
-        var accessToken = envelope.Data!.AccessToken;
+        var loginField = Assert.Single(envelope.Data.EnumerateObject());
+        Assert.Equal("accessToken", loginField.Name);
+        var accessToken = loginField.Value.GetString()!;
         var token = new JsonWebToken(accessToken);
         Assert.Equal(first.Id.ToString(), token.Subject);
         Assert.Equal(first.BusinessId.ToString(), token.GetClaim("bid").Value);
@@ -136,8 +138,16 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
             .Where(role => role.BusinessId == first.BusinessId && role.Code == RoleCodes.Cashier)
             .Select(role => role.Id).SingleAsync();
         await AssertCurrentUserOperationsAsync(client, first, other, cashierRoleId, firstPassword);
+        MiPosApiFactory.SetScopeHeader(client, "X-Business-Id", first.BusinessId);
+        using var createdBranch = await client.PostAsJsonAsync("/api/v1/branches",
+            new { name = "Principal" });
+        Assert.Equal(HttpStatusCode.Created, createdBranch.StatusCode);
+
+        var assignedBranchId = await dbContext.Branches.Where(branch => branch.BusinessId == first.BusinessId)
+            .Select(branch => branch.Id).FirstAsync();
         await dbContext.Users.Where(user => user.Id == first.Id)
-            .ExecuteUpdateAsync(users => users.SetProperty(user => user.RoleId, cashierRoleId));
+            .ExecuteUpdateAsync(users => users.SetProperty(user => user.RoleId, cashierRoleId)
+                .SetProperty(user => user.BranchId, assignedBranchId));
 
         var currentProfile = await client.GetFromJsonAsync<ApiResponse<JsonElement>>(ProfilePath);
         Assert.Equal(RoleCodes.Cashier, currentProfile!.Data.GetProperty("roleCode").GetString());
@@ -145,13 +155,9 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
         Assert.Equal(new[] { PermissionCodes.CashRegisterOpenClose, PermissionCodes.PosSell },
             currentProfile.Data.GetProperty("permissions").EnumerateArray().Select(permission => permission.GetString()));
 
-        MiPosApiFactory.Authorize(api, client, first.BusinessId);
-        using var createdBranch = await client.PostAsJsonAsync($"/api/v1/businesses/{first.BusinessId}/branches",
-            new { name = "Principal" });
-        Assert.Equal(HttpStatusCode.Created, createdBranch.StatusCode);
-        using var foreignWrite = await client.PostAsJsonAsync($"/api/v1/businesses/{other.BusinessId}/branches",
-            new { name = "Principal" });
-        await ErrorHandlingTests.AssertApiError(foreignWrite, 404);
+        using var deniedAfterRoleChange = await client.PostAsJsonAsync(
+            "/api/v1/branches", new { name = "Sin acceso" });
+        await ErrorHandlingTests.AssertApiError(deniedAfterRoleChange, 403);
     }
 
     private static async Task AssertCurrentUserOperationsAsync(HttpClient client, User first, User other, Guid otherRoleId, string password)
@@ -160,10 +166,11 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
         Assert.Equal(HttpStatusCode.OK, original.StatusCode);
         var envelope = await original.Content.ReadFromJsonAsync<ApiResponse<JsonElement>>();
         Assert.Null(envelope!.Error);
-        Assert.Equal(new[] { "businessId", "email", "firstName", "id", "lastName", "permissions", "roleCode", "roleName", "username" },
+        Assert.Equal(new[] { "branchId", "branches", "businessId", "email", "firstName", "id", "lastName", "permissions", "roleCode", "roleName", "username" },
             envelope.Data.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
         Assert.Equal(first.Id, envelope.Data.GetProperty("id").GetGuid());
         Assert.Equal(first.BusinessId, envelope.Data.GetProperty("businessId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, envelope.Data.GetProperty("branchId").ValueKind);
         Assert.Equal(RoleCodes.SuperAdmin, envelope.Data.GetProperty("roleCode").GetString());
         Assert.Equal("Superadministrador", envelope.Data.GetProperty("roleName").GetString());
 
@@ -228,7 +235,7 @@ public class AuthenticationTests(MiPosApiFactory factory) : IClassFixture<MiPosA
         var business = await MiPosApiFactory.CreateBusinessService(dbContext).CreateBusinessAsync(new CreateBusinessRequest
         {
             Name = code,
-            Branch = new InitialBranchRequest { Name = "Principal" },
+            Branches = [new InitialBranchRequest { Name = "Principal" }],
             Administrator = new InitialAdministratorRequest { Username = $"admin-{code}", FirstName = "Ana", LastName = "Gómez", Email = $"admin-{code}@example.com", Password = password }
         }, CancellationToken.None);
         return await dbContext.Users.SingleAsync(user => user.BusinessId == business.BusinessId);

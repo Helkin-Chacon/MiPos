@@ -5,6 +5,7 @@ using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Identity.Interfaces;
 using MiPos.Application.Identity.Requests;
 using MiPos.Application.Identity.Responses;
+using MiPos.Domain.Constants.Identity;
 using MiPos.Domain.Entities.Identity;
 
 namespace MiPos.Application.Identity.Services;
@@ -28,6 +29,7 @@ public class ProfileService(IMiPosDbContext dbContext, IRequestContext requestCo
                     LastName = user.LastName,
                     Email = user.Email,
                     BusinessId = user.BusinessId,
+                    BranchId = user.BranchId,
                     RoleCode = role.Code,
                     RoleName = role.Name
                 }
@@ -36,7 +38,17 @@ public class ProfileService(IMiPosDbContext dbContext, IRequestContext requestCo
         result.Profile.Permissions = await RolePermissionQueries
             .GetPermissionCodes(dbContext, result.Profile.BusinessId, result.RoleId)
             .ToListAsync(cancellationToken);
-        return result.Profile;
+        var profile = result.Profile;
+        var isSuperAdmin = profile.RoleCode == RoleCodes.SuperAdmin;
+        profile.Branches = await dbContext.Branches.AsNoTracking()
+            .Where(branch => branch.BusinessId == profile.BusinessId && branch.IsActive &&
+                branch.DeletedAt == null && (isSuperAdmin || branch.Id == profile.BranchId))
+            .OrderBy(branch => branch.Name)
+            .ThenBy(branch => branch.Id)
+            .Select(branch => new ProfileBranchResponse { Id = branch.Id, Name = branch.Name })
+            .ToListAsync(cancellationToken);
+
+        return profile;
     }
 
     public async Task ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken)

@@ -20,7 +20,8 @@ public class RoleService(IMiPosDbContext dbContext, IRequestContext requestConte
         var openClose = permissions.Single(permission => permission.Code == PermissionCodes.CashRegisterOpenClose);
 
         var superAdmin = AddRole(business, RoleCodes.SuperAdmin, "Superadministrador", permissions);
-        AddRole(business, RoleCodes.Administrator, "Administrador", permissions);
+        AddRole(business, RoleCodes.Administrator, "Administrador",
+            permissions.Where(permission => permission.Code != PermissionCodes.SuperAdminNeeded));
         AddRole(business, RoleCodes.Cashier, "Cajero", [sell, openClose]);
         return superAdmin;
     }
@@ -65,11 +66,16 @@ public class RoleService(IMiPosDbContext dbContext, IRequestContext requestConte
             throw new BusinessValidationException("Permisos duplicados", "Envía cada permiso una sola vez.");
         }
 
-        var existingPermissionCount = await dbContext.Permissions.CountAsync(
-            permission => permissionIds.Contains(permission.Id), cancellationToken);
-        if (existingPermissionCount != permissionIds.Count)
+        var requestedPermissions = await dbContext.Permissions.Where(permission => permissionIds.Contains(permission.Id))
+            .Select(permission => permission.Code).ToListAsync(cancellationToken);
+        if (requestedPermissions.Count != permissionIds.Count)
         {
             throw new BusinessValidationException("Permisos inválidos", "Uno o más permisos no existen en el catálogo.");
+        }
+
+        if (requestedPermissions.Contains(PermissionCodes.SuperAdminNeeded))
+        {
+            throw new BusinessValidationException("Permiso reservado", "Este permiso es exclusivo del superadministrador.");
         }
 
         // Check the role version before changing its assignments within the same transaction.

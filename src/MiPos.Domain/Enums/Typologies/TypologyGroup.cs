@@ -13,5 +13,6 @@ public enum TypologyGroup
     PrinterConnectionType = 9,
     PrintDocumentType = 10,
     Department = 11,
-    Municipality = 12
+    Municipality = 12,
+    CashRegisterClosingReason = 13
 }

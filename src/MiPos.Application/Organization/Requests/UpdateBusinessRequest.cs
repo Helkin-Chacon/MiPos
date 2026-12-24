@@ -1,9 +1,15 @@
 using System.ComponentModel.DataAnnotations;
+using MiPos.Domain.Enums.Organization;
 
 namespace MiPos.Application.Organization.Requests;
 
 public class UpdateBusinessRequest
 {
+    [EnumDataType(typeof(InventoryMode))]
+    public InventoryMode? InventoryMode { get; set; }
+    [EnumDataType(typeof(PriceMode))]
+    public PriceMode? PriceMode { get; set; }
+
     [Required]
     public string Name { get; set; } = string.Empty;
 

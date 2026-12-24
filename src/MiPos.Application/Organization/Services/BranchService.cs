@@ -4,30 +4,69 @@ using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Organization.Interfaces;
 using MiPos.Application.Organization.Requests;
 using MiPos.Application.Organization.Responses;
+using MiPos.Domain.Entities.CashRegisters;
 using MiPos.Domain.Entities.Organization;
+using MiPos.Domain.Entities.RestaurantTables;
 using MiPos.Domain.Enums.Typologies;
 
 namespace MiPos.Application.Organization.Services;
 
 public class BranchService(IMiPosDbContext dbContext) : IBranchService
 {
-    public async Task<List<BranchResponse>> GetBranchesByBusinessIdAsync(Guid businessId, CancellationToken cancellationToken)
+    public async Task<List<BranchResponse>> GetBranchesByBusinessIdAsync(
+        Guid businessId, Guid? branchId, bool includeOpenCashRegisterSessions, CancellationToken cancellationToken)
     {
         await GetBusinessAsync(businessId, cancellationToken);
 
         var branches = await dbContext.Branches.AsNoTracking().Include(branch => branch.Business)
-            .Where(branch => branch.BusinessId == businessId && branch.DeletedAt == null && branch.Business.DeletedAt == null)
+            .Where(branch => branch.BusinessId == businessId && branch.DeletedAt == null &&
+                branch.Business.DeletedAt == null &&
+                (!branchId.HasValue || (branch.Id == branchId && branch.IsActive)))
             .OrderBy(branch => branch.Name)
             .ThenBy(branch => branch.Id)
             .ToListAsync(cancellationToken);
 
-        return branches.ConvertAll(ToResponse);
+        var response = branches.ConvertAll(ToResponse);
+        if (!includeOpenCashRegisterSessions || response.Count == 0)
+        {
+            return response;
+        }
+
+        var activeBranchIds = branches.Where(branch => branch.IsActive && branch.Business.IsActive)
+            .Select(branch => branch.Id).ToArray();
+        var openSessions = await (
+            from register in dbContext.CashRegisters.AsNoTracking()
+            join session in dbContext.CashRegisterSessions.AsNoTracking()
+                on new { CashRegisterId = register.Id, register.BusinessId } equals new { session.CashRegisterId, session.BusinessId }
+            join responsible in dbContext.Users.AsNoTracking()
+                on new { Id = session.ResponsibleUserId, session.BusinessId } equals new { responsible.Id, responsible.BusinessId }
+            where register.BusinessId == businessId && activeBranchIds.Contains(register.BranchId) &&
+                register.Code == CashRegister.MainCode && register.IsActive && register.DeletedAt == null &&
+                session.Status == CashRegisterSession.OpenStatus
+            select new
+            {
+                register.BranchId,
+                Session = new OpenBranchCashRegisterSessionResponse
+                {
+                    Id = session.Id,
+                    OpenedAt = session.OpenedAt,
+                    ResponsibleUserId = responsible.Id,
+                    ResponsibleUserName = (responsible.FirstName + " " + (responsible.LastName ?? "")).Trim()
+                }
+            }).ToDictionaryAsync(item => item.BranchId, item => item.Session, cancellationToken);
+
+        foreach (var branch in response)
+        {
+            branch.OpenCashRegisterSession = openSessions.GetValueOrDefault(branch.Id);
+        }
+
+        return response;
     }
 
     public async Task<BranchResponse> GetBranchByIdAsync(Guid businessId, Guid branchId, CancellationToken cancellationToken)
     {
         var branch = await FindBranchAsync(dbContext.Branches.AsNoTracking().Include(branch => branch.Business),
-            businessId, branchId, cancellationToken);
+            businessId, branchId, allowInactive: true, cancellationToken);
 
         return ToResponse(branch);
     }
@@ -35,6 +74,18 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
     public async Task<BranchResponse> CreateBranchAsync(
         Guid businessId, CreateBranchRequest request, CancellationToken cancellationToken)
     {
+        if (request.TableCount < 0 || request.TableCount > RestaurantTable.MaximumBatchSize)
+        {
+            throw new BusinessValidationException("Cantidad de mesas inválida",
+                $"Ingresa una cantidad entre 0 y {RestaurantTable.MaximumBatchSize}.");
+        }
+
+        if (!request.UsesTables && request.TableCount > 0)
+        {
+            throw new BusinessValidationException("Manejo de mesas desactivado",
+                "Activa el manejo de mesas para crear mesas en la sede.");
+        }
+
         var business = await GetBusinessAsync(businessId, cancellationToken);
         if (!business.IsActive)
         {
@@ -56,7 +107,6 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
             Phone = request.Phone,
             OperationModeId = operationModeId,
             UsesTables = request.UsesTables,
-            InventoryEnabled = request.InventoryEnabled,
             TimeZone = timeZone,
             IsActive = request.IsActive,
             CreatedAt = now,
@@ -64,6 +114,12 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
         };
 
         dbContext.Branches.Add(branch);
+        dbContext.CashRegisters.Add(CashRegister.CreateMain(businessId, branch.Id, now));
+        for (var number = 1; number <= request.TableCount; number++)
+        {
+            dbContext.RestaurantTables.Add(RestaurantTable.CreateNumbered(businessId, branch.Id, number, number, now));
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
         return ToResponse(branch, business.TimeZone);
     }
@@ -72,7 +128,7 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
         Guid businessId, Guid branchId, UpdateBranchRequest request, CancellationToken cancellationToken)
     {
         var branch = await FindBranchAsync(dbContext.Branches.Include(branch => branch.Business),
-            businessId, branchId, cancellationToken);
+            businessId, branchId, allowInactive: true, cancellationToken);
 
         await ValidateLocationAsync(request.DepartmentId, request.MunicipalityId, cancellationToken);
         var operationModeId = await GetOperationModeIdAsync(request.OperationModeId, cancellationToken);
@@ -82,7 +138,6 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
         branch.Phone = request.Phone;
         branch.OperationModeId = operationModeId;
         branch.UsesTables = request.UsesTables;
-        branch.InventoryEnabled = request.InventoryEnabled;
         branch.DepartmentId = request.DepartmentId;
         branch.MunicipalityId = request.MunicipalityId;
         branch.TimeZone = timeZone;
@@ -96,14 +151,15 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
     public async Task<PosSettingsResponse> GetPosSettingsAsync(
         Guid businessId, Guid branchId, CancellationToken cancellationToken)
     {
-        var branch = await FindBranchAsync(dbContext.Branches.AsNoTracking(), businessId, branchId, cancellationToken);
+        var branch = await FindBranchAsync(businessId, branchId, cancellationToken);
         return ToPosSettingsResponse(branch);
     }
 
     public async Task<PosSettingsResponse> UpdatePosSettingsAsync(
         Guid businessId, Guid branchId, UpdatePosSettingsRequest request, CancellationToken cancellationToken)
     {
-        var branch = await FindBranchAsync(dbContext.Branches, businessId, branchId, cancellationToken);
+        var branch = await FindBranchAsync(dbContext.Branches, businessId, branchId,
+            allowInactive: false, cancellationToken);
         if (branch.Version != request.Version)
         {
             throw new ConflictException("Configuración actualizada", "Vuelve a cargar la configuración del POS antes de guardar.");
@@ -132,11 +188,17 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
     private static bool HasFractionBeyondCents(decimal? amount) =>
         amount is decimal value && decimal.Round(value, 2) != value;
 
+    public Task<Branch> FindBranchAsync(Guid businessId, Guid branchId, CancellationToken cancellationToken,
+        bool allowInactive = false) =>
+        FindBranchAsync(dbContext.Branches.AsNoTracking(), businessId, branchId, allowInactive, cancellationToken);
+
     private static async Task<Branch> FindBranchAsync(
-        IQueryable<Branch> branches, Guid businessId, Guid branchId, CancellationToken cancellationToken) =>
-        await branches.SingleOrDefaultAsync(branch => branch.Id == branchId && branch.BusinessId == businessId &&
-            branch.DeletedAt == null && branch.Business.DeletedAt == null, cancellationToken)
-        ?? throw new NotFoundException("Establecimiento no encontrado", "No existe un establecimiento con ese identificador.");
+        IQueryable<Branch> branches, Guid businessId, Guid branchId, bool allowInactive,
+        CancellationToken cancellationToken) =>
+        await branches.SingleOrDefaultAsync(branch => branch.Id == branchId &&
+            branch.BusinessId == businessId && branch.DeletedAt == null && branch.Business.DeletedAt == null &&
+            (allowInactive || (branch.IsActive && branch.Business.IsActive)), cancellationToken)
+        ?? throw new NotFoundException("Establecimiento no encontrado", "No existe un establecimiento disponible con ese identificador.");
 
     private static PosSettingsResponse ToPosSettingsResponse(Branch branch) => new()
     {
@@ -229,7 +291,6 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
             Phone = branch.Phone,
             OperationModeId = branch.OperationModeId,
             UsesTables = branch.UsesTables,
-            InventoryEnabled = branch.InventoryEnabled,
             TimeZone = string.IsNullOrWhiteSpace(branch.TimeZone) ? businessTimeZone : branch.TimeZone,
             IsActive = branch.IsActive,
             CreatedAt = branch.CreatedAt,

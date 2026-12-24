@@ -4,6 +4,7 @@ using MiPos.Application.Catalog.Requests;
 using MiPos.Application.Catalog.Responses;
 using MiPos.Application.Common.Exceptions;
 using MiPos.Application.Common.Interfaces;
+using MiPos.Domain.Constants.Catalog;
 using MiPos.Domain.Entities.Catalog;
 
 namespace MiPos.Application.Catalog.Services;
@@ -60,7 +61,15 @@ public class CategoryService(IMiPosDbContext dbContext) : ICategoryService
     {
         var category = await FindCategoryAsync(dbContext.Categories, businessId, categoryId, cancellationToken);
 
-        category.Code = request.Code.Trim().ToUpperInvariant();
+        var code = request.Code.Trim().ToUpperInvariant();
+        if (category.Code == CategoryCodes.Combos && (code != CategoryCodes.Combos || !request.IsActive) ||
+            category.Code != CategoryCodes.Combos && code == CategoryCodes.Combos)
+        {
+            throw new BusinessValidationException("Categoría reservada",
+                "El código COMBOS está reservado y su categoría debe permanecer activa.");
+        }
+
+        category.Code = code;
         category.Name = request.Name.Trim();
         category.Description = request.Description?.Trim();
         category.SortOrder = request.SortOrder;

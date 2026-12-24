@@ -7,14 +7,25 @@ using Microsoft.OpenApi;
 using MiPos.Api.Errors;
 using MiPos.Api.Identity;
 using MiPos.Api.Logging;
+using MiPos.Api.Operations;
 using MiPos.Api.Responses;
+using MiPos.Application.CashRegisters.Interfaces;
+using MiPos.Application.CashRegisters.Services;
 using MiPos.Application.Catalog.Interfaces;
 using MiPos.Application.Catalog.Services;
 using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Identity.Interfaces;
 using MiPos.Application.Identity.Services;
+using MiPos.Application.Inventory.Interfaces;
+using MiPos.Application.Inventory.Services;
+using MiPos.Application.Orders.Interfaces;
+using MiPos.Application.Orders.Services;
 using MiPos.Application.Organization.Interfaces;
 using MiPos.Application.Organization.Services;
+using MiPos.Application.Payments.Interfaces;
+using MiPos.Application.Payments.Services;
+using MiPos.Application.RestaurantTables.Interfaces;
+using MiPos.Application.RestaurantTables.Services;
 using MiPos.Application.Typologies.Interfaces;
 using MiPos.Application.Typologies.Services;
 using MiPos.Infrastructure.Persistence;
@@ -96,18 +107,42 @@ builder.Services.AddOpenApi(options =>
             });
         }
 
+        var headers = metadata.OfType<OperationHeadersAttribute>().LastOrDefault();
+        if (headers is not null)
+        {
+            operation.Parameters ??= [];
+            operation.Parameters.Add(CreateScopeHeader(OperationContext.BusinessHeader, required: true));
+            if (headers.Branch != BranchHeader.Omitted)
+            {
+                operation.Parameters.Add(CreateScopeHeader(OperationContext.BranchHeader,
+                    required: headers.Branch == BranchHeader.Required));
+            }
+
+            if (headers.RequiresDeviceDateTime)
+            {
+                operation.Parameters.Add(CreateScopeHeader(OperationContext.DeviceDateTimeHeader,
+                    required: true, format: "date-time"));
+            }
+        }
+
         return Task.CompletedTask;
     });
 });
 builder.Services.AddMiPosAuthentication(builder.Configuration);
+builder.Services.AddScoped<OperationContext>();
 builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<IProfileService, ProfileService>();
 builder.Services.AddScoped<IRoleService, RoleService>();
 builder.Services.AddScoped<ITypologyService, TypologyService>();
 builder.Services.AddScoped<IBusinessService, BusinessService>();
 builder.Services.AddScoped<IBranchService, BranchService>();
+builder.Services.AddScoped<IOrderService, OrderService>();
+builder.Services.AddScoped<IPaymentsService, PaymentsService>();
+builder.Services.AddScoped<ICashRegisterSessionService, CashRegisterSessionService>();
 builder.Services.AddScoped<ICategoryService, CategoryService>();
 builder.Services.AddScoped<IProductService, ProductService>();
+builder.Services.AddScoped<IInventoryService, InventoryService>();
+builder.Services.AddScoped<IRestaurantTableService, RestaurantTableService>();
 builder.Services.AddDbContext<IMiPosDbContext, MiPosDbContext>(options =>
 {
     var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
@@ -170,5 +205,13 @@ if (app.Environment.IsDevelopment())
 app.MapControllers();
 
 app.Run();
+
+static OpenApiParameter CreateScopeHeader(string name, bool required, string format = "uuid") => new()
+{
+    Name = name,
+    In = ParameterLocation.Header,
+    Required = required,
+    Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = format }
+};
 
 public partial class Program;

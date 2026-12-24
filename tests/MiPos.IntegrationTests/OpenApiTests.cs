@@ -37,4 +37,41 @@ public class OpenApiTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
         Assert.Equal("GET /health", operationIds["GetHealth"]);
         Assert.Equal("POST /api/v1/telemetry/events", operationIds["WriteEvent"]);
     }
+
+    [Theory]
+    [InlineData("/api/v1/branches", "get", false)]
+    [InlineData("/api/v1/branches/{branchId}", "get", null)]
+    [InlineData("/api/v1/users", "get", false)]
+    [InlineData("/api/v1/users", "post", true)]
+    [InlineData("/api/v1/products", "get", false)]
+    [InlineData("/api/v1/products", "post", false)]
+    [InlineData("/api/v1/products/{productId}", "get", false)]
+    [InlineData("/api/v1/products/{productId}", "put", false)]
+    [InlineData("/api/v1/products/by-barcode", "get", false)]
+    [InlineData("/api/v1/inventory", "get", true)]
+    [InlineData("/api/v1/inventory/{productId}/movements", "get", true)]
+    [InlineData("/api/v1/inventory/{productId}/movements", "post", true)]
+    [InlineData("/api/v1/pos-settings", "get", true)]
+    [InlineData("/api/v1/pos-settings", "put", true)]
+    public async Task OperationScopeHeadersAreDocumented(string path, string method, bool? branchRequired)
+    {
+        using var client = factory.CreateClient();
+        var document = await client.GetFromJsonAsync<JsonElement>("/openapi/v1.json");
+        var parameters = document.GetProperty("paths").GetProperty(path).GetProperty(method)
+            .GetProperty("parameters").EnumerateArray()
+            .Where(parameter => parameter.GetProperty("in").GetString() == "header")
+            .ToDictionary(parameter => parameter.GetProperty("name").GetString()!);
+
+        Assert.True(parameters["X-Business-Id"].GetProperty("required").GetBoolean());
+
+        if (branchRequired is bool required)
+        {
+            var header = parameters["X-Branch-Id"];
+            Assert.Equal(required, header.TryGetProperty("required", out var value) && value.GetBoolean());
+        }
+        else
+        {
+            Assert.DoesNotContain("X-Branch-Id", parameters.Keys);
+        }
+    }
 }

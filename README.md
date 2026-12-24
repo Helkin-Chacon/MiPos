@@ -123,10 +123,21 @@ Aplica las migraciones sobre la base que hayas configurado para la instalación:
 dotnet ef database update --project src/MiPos.Infrastructure --startup-project src/MiPos.Api
 ```
 
+La migración de modos de inventario y precio está pensada para una base de
+desarrollo vacía. Configura la conexión a una base nueva antes de aplicar las
+migraciones. Este cambio de esquema no traslada los datos de inventario existentes.
+
+La migración de asignación de usuarios conserva los datos y asigna a cada
+usuario operativo existente cuando su negocio tiene una sola sede activa.
+Si hay usuarios de un negocio sin sede activa o con varias, la migración
+se interrumpe y revierte. Para datos de prueba, puedes configurar una base
+local nueva y aplicar las migraciones desde cero.
+
 El login requiere un negocio, un rol y un usuario activos.
-`POST /api/v1/businesses` recibe los datos del negocio y los objetos
-`branch` y `administrator`. El servidor registra los tres en una transacción
-y devuelve `businessId`, `branchId` y `administratorId`. El username es único
+`POST /api/v1/businesses` recibe los datos del negocio, una lista `branches` con al menos una sede
+y el objeto `administrator`. El servidor registra el negocio, sus sedes,
+sus mesas iniciales y el administrador en una transacción. La respuesta incluye
+`businessId`, `branchId` (primera sede), `branchIds` y `administratorId`. El username es único
 en toda la base de datos. El usuario inicial recibe el rol `SUPERADMIN`
 y su contraseña se guarda como hash.
 

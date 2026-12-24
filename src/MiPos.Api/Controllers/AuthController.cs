@@ -27,6 +27,9 @@ public class AuthController(IAuthenticationService authentication, JwtTokenGener
             });
         }
 
-        return Ok(new ApiResponse<LoginResponse> { Data = new LoginResponse { AccessToken = tokens.Generate(user) } });
+        return Ok(new ApiResponse<LoginResponse>
+        {
+            Data = new LoginResponse { AccessToken = tokens.Generate(user) }
+        });
     }
 }

@@ -23,7 +23,8 @@ internal static class TypologySeed
 
         Create((int)ProductType.Product, TypologyGroup.ProductType, "PRODUCT", "Producto", 1),
         Create((int)ProductType.Service, TypologyGroup.ProductType, "SERVICE", "Servicio", 2),
-        Create((int)ProductType.Combo, TypologyGroup.ProductType, "COMBO", "Combo", 3),
+        // Preserve the retired ID in the seed so existing databases need no data migration.
+        Create(14, TypologyGroup.ProductType, "COMBO", "Combo", 3),
 
         Create((int)UnitOfMeasure.Unit, TypologyGroup.UnitOfMeasure, "UNIT", "Unidad", 1),
         Create((int)UnitOfMeasure.Kg, TypologyGroup.UnitOfMeasure, "KG", "Kilogramo", 2),
@@ -54,6 +55,12 @@ internal static class TypologySeed
 
         Create((int)PrintDocumentType.SalesReceipt, TypologyGroup.PrintDocumentType, "SALES_RECEIPT", "Recibo de venta", 1),
         Create((int)PrintDocumentType.KitchenTicket, TypologyGroup.PrintDocumentType, "KITCHEN_TICKET", "Comanda de cocina", 2),
+
+        Create((int)CashRegisterClosingReason.EndOfShift, TypologyGroup.CashRegisterClosingReason, "END_OF_SHIFT", "Fin de turno", 1),
+        Create((int)CashRegisterClosingReason.OperatorChange, TypologyGroup.CashRegisterClosingReason, "OPERATOR_CHANGE", "Cambio de responsable", 2),
+        Create((int)CashRegisterClosingReason.BusinessClosing, TypologyGroup.CashRegisterClosingReason, "BUSINESS_CLOSING", "Cierre del establecimiento", 3),
+        Create((int)CashRegisterClosingReason.OperationalIncident, TypologyGroup.CashRegisterClosingReason, "OPERATIONAL_INCIDENT", "Incidencia operativa", 4),
+        Create((int)CashRegisterClosingReason.Other, TypologyGroup.CashRegisterClosingReason, "OTHER", "Otro", 5),
     ];
 
     private static Typology Create(int id, TypologyGroup group, string code, string name, int sortOrder) => new()

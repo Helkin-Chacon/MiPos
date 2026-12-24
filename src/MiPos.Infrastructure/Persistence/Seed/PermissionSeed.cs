@@ -54,7 +54,14 @@ internal static class PermissionSeed
             Id = new Guid("ce203714-a5e9-47cb-bfb6-8b545844d874"),
             Code = PermissionCodes.SettingsAccess,
             Name = "Configuración",
-            Description = "Configuración del negocio, operación del POS, métodos de pago e impresión."
+            Description = "Configuración de la operación del POS, métodos de pago e impresión."
+        },
+        new Permission
+        {
+            Id = new Guid("9c79df33-5a6e-4b22-b141-86e1d01b3ec4"),
+            Code = PermissionCodes.SuperAdminNeeded,
+            Name = "Administrar negocio y sedes",
+            Description = "Editar el negocio y crear o editar sus sedes. Exclusivo del superadministrador."
         },
         new Permission
         {

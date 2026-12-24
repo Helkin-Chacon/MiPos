@@ -147,15 +147,17 @@ public sealed class TypologyTests(MiPosApiFactory factory)
                 "MANUAL_INCOME WITHDRAWAL EXPENSE POSITIVE_ADJUSTMENT NEGATIVE_ADJUSTMENT"),
             (TypologyGroup.InventoryMovementType, typeof(InventoryMovementType), "INBOUND OUTBOUND ADJUSTMENT SALE RETURN TRANSFER"),
             (TypologyGroup.PrinterConnectionType, typeof(PrinterConnectionType), "NETWORK SYSTEM_QUEUE"),
-            (TypologyGroup.PrintDocumentType, typeof(PrintDocumentType), "SALES_RECEIPT KITCHEN_TICKET")
+            (TypologyGroup.PrintDocumentType, typeof(PrintDocumentType), "SALES_RECEIPT KITCHEN_TICKET"),
+            (TypologyGroup.CashRegisterClosingReason, typeof(CashRegisterClosingReason),
+                "END_OF_SHIFT OPERATOR_CHANGE BUSINESS_CLOSING OPERATIONAL_INCIDENT OTHER")
         };
 
-        Assert.Equal(Enumerable.Range(1, 10), documented.Select(item => (int)item.Group));
-        Assert.Equal(documented.Select(item => item.Group).Concat([TypologyGroup.Department, TypologyGroup.Municipality]),
+        Assert.Equal(Enumerable.Range(1, 10).Append(13), documented.Select(item => (int)item.Group));
+        Assert.Equal(documented.Select(item => item.Group).Concat([TypologyGroup.Department, TypologyGroup.Municipality]).Order(),
             Enum.GetValues<TypologyGroup>());
         Assert.Equal(11, (int)TypologyGroup.Department);
         Assert.Equal(12, (int)TypologyGroup.Municipality);
-        Assert.Equal(Enumerable.Range(1, 38), rows.Select(row => (int)row[nameof(Typology.Id)]!).Order());
+        Assert.Equal(Enumerable.Range(1, 43), rows.Select(row => (int)row[nameof(Typology.Id)]!).Order());
         var nextId = 1;
         foreach (var (group, values, codes) in documented)
         {
@@ -165,7 +167,8 @@ public sealed class TypologyTests(MiPosApiFactory factory)
             var expectedIds = Enumerable.Range(nextId, expectedCodes.Length);
 
             Assert.Equal(expectedCodes, groupRows.Select(row => (string)row[nameof(Typology.Code)]!));
-            Assert.Equal(expectedIds, Enum.GetValuesAsUnderlyingType(values).Cast<int>());
+            var activeEnumIds = group == TypologyGroup.ProductType ? expectedIds.Where(id => id != 14) : expectedIds;
+            Assert.Equal(activeEnumIds, Enum.GetValuesAsUnderlyingType(values).Cast<int>());
             Assert.Equal(expectedIds, groupRows.Select(row => (int)row[nameof(Typology.Id)]!));
             Assert.Equal(Enumerable.Range(1, groupRows.Length),
                 groupRows.Select(row => (int)row[nameof(Typology.SortOrder)]!));

@@ -8,6 +8,7 @@ public static class PermissionCodes
     public const string AdminAccess = "ADMIN_ACCESS";
     public const string CatalogAccess = "CATALOG_ACCESS";
     public const string ReportsAccess = "REPORTS_ACCESS";
+    public const string SuperAdminNeeded = "SUPERADMIN_NEEDED";
     public const string SettingsAccess = "SETTINGS_ACCESS";
     public const string UsersAndRolesManage = "USERS_AND_ROLES_MANAGE";
     public const string SanitationAccess = "SANITATION_ACCESS";

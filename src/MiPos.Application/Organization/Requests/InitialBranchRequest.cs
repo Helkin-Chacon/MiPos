@@ -11,5 +11,5 @@ public class InitialBranchRequest
     public string? Phone { get; set; }
     public int? OperationModeId { get; set; }
     public bool UsesTables { get; set; }
-    public bool InventoryEnabled { get; set; }
+    public int TableCount { get; set; }
 }

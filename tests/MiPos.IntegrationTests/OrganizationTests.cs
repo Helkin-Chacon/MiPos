@@ -9,12 +9,18 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using MiPos.Api.Responses;
+using MiPos.Application.CashRegisters.Responses;
 using MiPos.Application.Organization.Requests;
 using MiPos.Application.Organization.Responses;
+using MiPos.Application.RestaurantTables.Requests;
+using MiPos.Application.RestaurantTables.Responses;
 using MiPos.Application.Typologies.Responses;
+using MiPos.Domain.Constants.Catalog;
 using MiPos.Domain.Constants.Identity;
+using MiPos.Domain.Entities.CashRegisters;
 using MiPos.Domain.Entities.Identity;
 using MiPos.Domain.Entities.Organization;
+using MiPos.Domain.Enums.Organization;
 using MiPos.Domain.Enums.Typologies;
 using MiPos.Infrastructure.Persistence;
 using Npgsql;
@@ -40,9 +46,14 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
     {
         using var client = MiPosApiFactory.CreateAuthenticatedClient(factory);
         var missingBranch = NewBusiness();
-        missingBranch.Branch = null!;
+        missingBranch.Branches = null!;
         using var missingBranchResponse = await client.PostAsJsonAsync(BusinessesPath, missingBranch);
         await ErrorHandlingTests.AssertApiError(missingBranchResponse, 400);
+
+        var emptyBranches = NewBusiness();
+        emptyBranches.Branches = [];
+        using var emptyBranchesResponse = await client.PostAsJsonAsync(BusinessesPath, emptyBranches);
+        await ErrorHandlingTests.AssertApiError(emptyBranchesResponse, 400);
 
         var missingAdministrator = NewBusiness();
         missingAdministrator.Administrator = null!;
@@ -54,8 +65,6 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         using var invalidEmailResponse = await client.PostAsJsonAsync(BusinessesPath, invalidEmail);
         await ErrorHandlingTests.AssertApiError(invalidEmailResponse, 400);
 
-        using var missingName = await client.PostAsJsonAsync($"{BusinessesPath}/{Guid.NewGuid()}/branches", new { });
-        await ErrorHandlingTests.AssertApiError(missingName, 400);
     }
 
     [Theory]
@@ -130,25 +139,63 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
             .Select(item => item.Id).SingleAsync();
         var yopalId = await setup.Typologies.Where(item => item.GroupId == (int)TypologyGroup.Municipality && item.Code == "85001")
             .Select(item => item.Id).SingleAsync();
-        request.Branch.Address = "Calle 10";
-        request.Branch.Phone = "3001234567";
-        request.Branch.OperationModeId = (int)OperationMode.CashRegisterAndWaiters;
-        request.Branch.UsesTables = true;
-        request.Branch.InventoryEnabled = true;
-        var (registration, business) = await RegisterBusinessAsync(client, request, api);
+        request.Branches[0].Address = "Calle 10";
+        request.Branches[0].Phone = "3001234567";
+        request.Branches[0].OperationModeId = (int)OperationMode.CashRegisterAndWaiters;
+        request.Branches[0].UsesTables = true;
+        request.Branches[0].TableCount = 3;
+        request.Branches.Add(new InitialBranchRequest
+        {
+            Name = "Norte",
+            Address = "Calle 20",
+            Phone = "3007654321",
+            OperationModeId = (int)OperationMode.CashRegisterOnly,
+            UsesTables = true,
+            TableCount = 2
+        });
+        request.InventoryMode = InventoryMode.Shared;
+        request.PriceMode = PriceMode.PerBranch;
+        var (registration, business) = await RegisterBusinessAsync(client, request);
+        Assert.Equal(2, registration.BranchIds.Count);
+        Assert.Equal(registration.BranchId, registration.BranchIds[0]);
+        var north = await setup.Branches.AsNoTracking().SingleAsync(branch => branch.Id == registration.BranchIds[1]);
+        var northTables = await setup.RestaurantTables.AsNoTracking()
+            .Where(table => table.BusinessId == business.Id && table.BranchId == north.Id)
+            .OrderBy(table => table.SortOrder).Select(table => table.Name).ToListAsync();
+        Assert.Equal(new[] { "Mesa 1", "Mesa 2" }, northTables);
         var firstBranch = await setup.Branches.AsNoTracking().SingleAsync(item => item.Id == registration.BranchId);
         Assert.Equal(business.Id, firstBranch.BusinessId);
-        Assert.Equal(request.Branch.Name, firstBranch.Name);
+        Assert.Equal(request.Branches[0].Name, firstBranch.Name);
         Assert.Equal(casanareId, firstBranch.DepartmentId);
         Assert.Equal(yopalId, firstBranch.MunicipalityId);
-        Assert.Equal(request.Branch.Address, firstBranch.Address);
-        Assert.Equal(request.Branch.Phone, firstBranch.Phone);
-        Assert.Equal(request.Branch.OperationModeId, firstBranch.OperationModeId);
+        Assert.Equal(request.Branches[0].Address, firstBranch.Address);
+        Assert.Equal(request.Branches[0].Phone, firstBranch.Phone);
+        Assert.Equal(request.Branches[0].OperationModeId, firstBranch.OperationModeId);
         Assert.Equal("America/Bogota", firstBranch.TimeZone);
         Assert.True(firstBranch.IsActive);
         Assert.True(firstBranch.UsesTables);
-        Assert.True(firstBranch.InventoryEnabled);
+        var initialTables = await setup.RestaurantTables.AsNoTracking()
+            .Where(table => table.BusinessId == business.Id && table.BranchId == firstBranch.Id)
+            .OrderBy(table => table.SortOrder).ToListAsync();
+        Assert.Equal(new[] { "Mesa 1", "Mesa 2", "Mesa 3" }, initialTables.Select(table => table.Name));
+        Assert.Equal(InventoryMode.Shared, business.InventoryMode);
+        Assert.Equal(PriceMode.PerBranch, business.PriceMode);
         AssertDefaultPosSettings(firstBranch);
+        Assert.Equal(business.Id, north.BusinessId);
+        Assert.Equal(request.Branches[1].Name, north.Name);
+        Assert.Equal(casanareId, north.DepartmentId);
+        Assert.Equal(yopalId, north.MunicipalityId);
+        Assert.Equal(request.Branches[1].Address, north.Address);
+        Assert.Equal(request.Branches[1].Phone, north.Phone);
+        Assert.Equal(request.Branches[1].OperationModeId, north.OperationModeId);
+        Assert.Equal("America/Bogota", north.TimeZone);
+        Assert.True(north.IsActive);
+        Assert.True(north.UsesTables);
+        AssertDefaultPosSettings(north);
+        var comboCategory = await setup.Categories.AsNoTracking().SingleAsync(category =>
+            category.BusinessId == business.Id && category.Code == CategoryCodes.Combos);
+        Assert.Equal("Combos", comboCategory.Name);
+        Assert.True(comboCategory.IsActive);
 
         var administrator = await setup.Users.SingleAsync(user => user.Id == registration.AdministratorId);
         Assert.Equal(business.Id, administrator.BusinessId);
@@ -172,11 +219,22 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         Assert.Equal(DateTimeKind.Utc, business.CreatedAt.Kind);
         Assert.Equal(business.CreatedAt, business.UpdatedAt);
         var invalidBranch = NewBusiness(suffix: "invalid-branch");
-        invalidBranch.Branch.OperationModeId = (int)DeviceType.CashRegister;
+        invalidBranch.Branches[0].OperationModeId = (int)DeviceType.CashRegister;
         using var failedRegistration = await client.PostAsJsonAsync(BusinessesPath, invalidBranch);
         await ErrorHandlingTests.AssertApiError(failedRegistration, 422);
         Assert.Equal(1, await setup.Businesses.CountAsync());
-        Assert.Equal(1, await setup.Branches.CountAsync());
+        Assert.Equal(2, await setup.Branches.CountAsync());
+        Assert.Equal(1, await setup.Users.CountAsync());
+
+        var invalidSecondBranch = NewBusiness(suffix: "invalid-second-branch");
+        invalidSecondBranch.Branches[0].UsesTables = true;
+        invalidSecondBranch.Branches[0].TableCount = 1;
+        invalidSecondBranch.Branches.Add(new InitialBranchRequest { Name = "Inválida", TableCount = 1 });
+        using var failedSecondBranch = await client.PostAsJsonAsync(BusinessesPath, invalidSecondBranch);
+        await ErrorHandlingTests.AssertApiError(failedSecondBranch, 422);
+        Assert.Equal(1, await setup.Businesses.CountAsync());
+        Assert.Equal(2, await setup.Branches.CountAsync());
+        Assert.Equal(5, await setup.RestaurantTables.CountAsync());
         Assert.Equal(1, await setup.Users.CountAsync());
 
         await setup.Typologies.Where(item => item.Id == yopalId)
@@ -184,7 +242,7 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         using var inactiveLocation = await client.PostAsJsonAsync(BusinessesPath, NewBusiness(suffix: "inactive-location"));
         await ErrorHandlingTests.AssertApiError(inactiveLocation, 422);
         Assert.Equal(1, await setup.Businesses.CountAsync());
-        Assert.Equal(1, await setup.Branches.CountAsync());
+        Assert.Equal(2, await setup.Branches.CountAsync());
         Assert.Equal(1, await setup.Users.CountAsync());
         await setup.Typologies.Where(item => item.Id == yopalId)
             .ExecuteUpdateAsync(items => items.SetProperty(item => item.IsActive, true));
@@ -196,32 +254,38 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         var duplicateError = await ErrorHandlingTests.AssertApiError(duplicateAdministrator, 409);
         Assert.Equal("Usuario duplicado", duplicateError.GetProperty("title").GetString());
         Assert.Equal(1, await setup.Businesses.CountAsync());
-        Assert.Equal(1, await setup.Branches.CountAsync());
+        Assert.Equal(2, await setup.Branches.CountAsync());
         Assert.Equal(3, await setup.Roles.CountAsync());
         Assert.Equal(assignmentsBeforeFailure, await setup.RolePermissions.CountAsync());
         Assert.Equal(1, await setup.Users.CountAsync());
 
-        var (_, inactive) = await RegisterBusinessAsync(client, NewBusiness(suffix: "inactive"), api);
+        var (_, inactive) = await RegisterBusinessAsync(client, NewBusiness(suffix: "inactive"));
         using var deactivate = await client.PutAsJsonAsync($"{BusinessesPath}/{inactive.Id}", new UpdateBusinessRequest
         {
             Name = inactive.Name,
             IsActive = false
         });
         Assert.False((await ReadAsync<BusinessResponse>(deactivate, HttpStatusCode.OK)).IsActive);
-        using var inactiveBranch = await client.PostAsJsonAsync($"{BusinessesPath}/{inactive.Id}/branches", NewBranch());
+        using var inactiveBranch = await client.PostAsJsonAsync("/api/v1/branches", NewBranch());
         await ErrorHandlingTests.AssertApiError(inactiveBranch, 409);
-        using var missingBusiness = await client.PostAsJsonAsync($"{BusinessesPath}/{Guid.NewGuid()}/branches", NewBranch());
+        MiPosApiFactory.SetScopeHeader(client, "X-Business-Id", Guid.NewGuid());
+        using var missingBusiness = await client.PostAsJsonAsync("/api/v1/branches", NewBranch());
         await ErrorHandlingTests.AssertApiError(missingBusiness, 404);
 
-        MiPosApiFactory.Authorize(api, client, business.Id);
-        var branchesPath = $"{BusinessesPath}/{business.Id}/branches";
+        await UserAdministrationTests.AuthorizeAsync(client, request.Administrator.Username, request.Administrator.Password);
+        var branchesPath = "/api/v1/branches";
+        using var missingBranchName = await client.PostAsJsonAsync(branchesPath, new { });
+        await ErrorHandlingTests.AssertApiError(missingBranchName, 400);
         const string branchDetailsPath = "/api/v1/branches";
         var branch = await CreateAsync<BranchResponse>(client, branchesPath, NewBranch(), branchDetailsPath);
         Assert.Equal(business.Id, branch.BusinessId);
         Assert.Equal((int)OperationMode.CashRegisterOnly, branch.OperationModeId);
         Assert.Equal(business.TimeZone, branch.TimeZone);
         Assert.False(branch.UsesTables);
-        Assert.False(branch.InventoryEnabled);
+        Assert.False(await setup.RestaurantTables.AnyAsync(table => table.BranchId == branch.Id));
+
+        using var invalidTables = await client.PostAsJsonAsync(branchesPath, new { name = "Sin mesas", tableCount = 1 });
+        await ErrorHandlingTests.AssertApiError(invalidTables, 422);
         Assert.True(branch.IsActive);
         Assert.Equal(1, branch.Version);
         AssertDefaultPosSettings(await setup.Branches.AsNoTracking().SingleAsync(item => item.Id == branch.Id));
@@ -234,20 +298,24 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
             NewBranch(operationModeId: (int)OperationMode.CashRegisterAndWaiters));
         await ErrorHandlingTests.AssertApiError(inactiveMode, 422);
 
-        var (_, other) = await RegisterBusinessAsync(client, NewBusiness(suffix: "other"), api);
+        var (_, other) = await RegisterBusinessAsync(client, NewBusiness(suffix: "other"));
         var duplicateAtDatabase = await Assert.ThrowsAsync<PostgresException>(() =>
             setup.Users.Where(user => user.BusinessId == other.Id).ExecuteUpdateAsync(setters =>
                 setters.SetProperty(user => user.NormalizedUsername, administrator.NormalizedUsername)));
         Assert.Equal(PostgresErrorCodes.UniqueViolation, duplicateAtDatabase.SqlState);
 
-        var explicitTimeZone = await CreateAsync<BranchResponse>(client, $"{BusinessesPath}/{other.Id}/branches",
+        var explicitTimeZone = await CreateAsync<BranchResponse>(client, "/api/v1/branches",
             NewBranch(timeZone: "UTC"), branchDetailsPath);
         Assert.Equal("UTC", explicitTimeZone.TimeZone);
-        MiPosApiFactory.Authorize(api, client, business.Id);
+        await UserAdministrationTests.AuthorizeAsync(client, request.Administrator.Username, request.Administrator.Password);
         using var foreignBranch = await client.GetAsync($"{branchDetailsPath}/{explicitTimeZone.Id}");
         await ErrorHandlingTests.AssertApiError(foreignBranch, 404);
+        MiPosApiFactory.SetScopeHeader(client, "X-Business-Id", other.Id);
+        using var headerSelectedBranch = await client.GetAsync($"{branchDetailsPath}/{explicitTimeZone.Id}");
+        Assert.Equal(explicitTimeZone.Id, (await ReadAsync<BranchResponse>(headerSelectedBranch, HttpStatusCode.OK)).Id);
+        MiPosApiFactory.SetScopeHeader(client, "X-Business-Id", business.Id);
         var branches = await client.GetFromJsonAsync<ApiResponse<List<BranchResponse>>>(branchesPath);
-        Assert.Equal(new[] { branch.Id, firstBranch.Id }.Order(), branches!.Data!.Select(item => item.Id).Order());
+        Assert.Equal(new[] { branch.Id, firstBranch.Id, north.Id }.Order(), branches!.Data!.Select(item => item.Id).Order());
 
         await using var concurrent = new MiPosDbContext(options);
         var current = await setup.Branches.SingleAsync(entity => entity.Id == branch.Id);
@@ -257,19 +325,222 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         await setup.SaveChangesAsync();
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => concurrent.SaveChangesAsync());
         await AssertGeographyAsync(client, setup, business, branch, explicitTimeZone);
+        await AssertTableManagementAsync(client, business.Id, firstBranch.Id, north.Id, other.Id);
         await AssertPosSettingsAsync(api, client, firstBranch.Id, explicitTimeZone.Id);
+        using var withTables = await client.PostAsJsonAsync(branchesPath,
+            new { name = "Con mesas", usesTables = true, tableCount = 2 });
+        var additionalBranch = await ReadAsync<BranchResponse>(withTables, HttpStatusCode.Created);
+        Assert.Equal(2, await setup.RestaurantTables.CountAsync(table =>
+            table.BusinessId == business.Id && table.BranchId == additionalBranch.Id));
+        await AssertCashRegisterOpeningAsync(client, setup, registration, north.Id, additionalBranch.Id);
+    }
+
+    private static async Task AssertCashRegisterOpeningAsync(HttpClient client, MiPosDbContext database,
+        CreateBusinessResponse registration, Guid northId, Guid additionalBranchId)
+    {
+        const string path = "/api/v1/cash-register-sessions";
+        var registers = await database.CashRegisters.AsNoTracking()
+            .Where(register => register.BusinessId == registration.BusinessId).ToListAsync();
+        var branchIds = await database.Branches.Where(branch => branch.BusinessId == registration.BusinessId)
+            .Select(branch => branch.Id).ToListAsync();
+        Assert.Equal(branchIds.Order(), registers.Select(register => register.BranchId).Order());
+        Assert.Contains(registers, register => register.BranchId == additionalBranchId);
+        Assert.All(registers, register => Assert.Equal(CashRegister.MainCode, register.Code));
+
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", registration.BranchId);
+        var current = await client.GetFromJsonAsync<ApiResponse<CashRegisterSessionResponse>>($"{path}/current");
+        Assert.Null(current!.Data);
+        Assert.Null(current.Error);
+
+        using var invalid = await client.PostAsJsonAsync(path, new { openingAmount = 0.001m });
+        await ErrorHandlingTests.AssertApiError(invalid, 422);
+        using var opened = await client.PostAsJsonAsync(path, new { openingAmount = 0m });
+        var session = await ReadAsync<CashRegisterSessionResponse>(opened, HttpStatusCode.Created);
+        Assert.Equal(registration.BranchId, session.BranchId);
+        Assert.Equal(registration.AdministratorId, session.OpenedByUserId);
+        Assert.Equal(registration.AdministratorId, session.ResponsibleUserId);
+        Assert.Equal("Ana Gómez", session.ResponsibleUserName);
+        Assert.Equal(CashRegisterSession.OpenStatus, session.Status);
+        Assert.Equal(0m, session.OpeningAmount);
+
+        var branchesWithSession = await client.GetFromJsonAsync<ApiResponse<List<BranchResponse>>>("/api/v1/branches");
+        var listedSession = Assert.Single(branchesWithSession!.Data!, branch => branch.Id == registration.BranchId)
+            .OpenCashRegisterSession;
+        Assert.NotNull(listedSession);
+        Assert.Equal((session.Id, session.ResponsibleUserId, session.ResponsibleUserName),
+            (listedSession.Id, listedSession.ResponsibleUserId, listedSession.ResponsibleUserName));
+        Assert.Equal(session.OpenedAt.Ticks / 10, listedSession.OpenedAt.Ticks / 10);
+        Assert.Null(Assert.Single(branchesWithSession.Data!, branch => branch.Id == northId).OpenCashRegisterSession);
+
+        using var stored = await client.GetAsync($"{path}/current");
+        Assert.Equal(session.Id, (await ReadAsync<CashRegisterSessionResponse>(stored, HttpStatusCode.OK)).Id);
+        using var duplicate = await client.PostAsJsonAsync(path, new { openingAmount = 10m });
+        await ErrorHandlingTests.AssertApiError(duplicate, 409);
+
+        var movementsPath = $"{path}/{session.Id}/movements";
+        using var empty = await client.GetAsync(movementsPath);
+        Assert.Empty(await ReadAsync<List<CashRegisterMovementResponse>>(empty, HttpStatusCode.OK));
+
+        using var withdrawal = await client.PostAsJsonAsync(movementsPath,
+            new { movementTypeId = (int)CashRegisterMovementType.Withdrawal, amount = 20000m, reason = "Compra de hielo" });
+        var outgoing = await ReadAsync<CashRegisterMovementResponse>(withdrawal, HttpStatusCode.Created);
+        Assert.Equal((session.Id, registration.AdministratorId, 20000m, CashRegisterMovement.RecordedStatus),
+            (outgoing.CashRegisterSessionId, outgoing.UserId, outgoing.Amount, outgoing.Status));
+
+        using var income = await client.PostAsJsonAsync(movementsPath,
+            new { movementTypeId = (int)CashRegisterMovementType.ManualIncome, amount = 10000m, reason = "Cambio" });
+        var incoming = await ReadAsync<CashRegisterMovementResponse>(income, HttpStatusCode.Created);
+        using var listed = await client.GetAsync(movementsPath);
+        var movements = await ReadAsync<List<CashRegisterMovementResponse>>(listed, HttpStatusCode.OK);
+        Assert.Equal(new[] { incoming.Id, outgoing.Id }, movements.Select(movement => movement.Id));
+
+        using var withSummary = await client.GetAsync($"{path}/current");
+        var summary = (await ReadAsync<CashRegisterSessionResponse>(withSummary, HttpStatusCode.OK)).Summary;
+        Assert.Equal((0m, 0m, 0m, 10000m, 20000m, -10000m), (summary.TotalSold, summary.CashSales,
+            summary.TransferSales, summary.ManualIncome, summary.ManualWithdrawals, summary.ExpectedCash));
+
+        var closePath = $"{path}/{session.Id}/close";
+        using var missingClosingReason = await client.PostAsJsonAsync(closePath, new { countedCash = 0m });
+        await ErrorHandlingTests.AssertApiError(missingClosingReason, 400);
+        using var wrongClosingReason = await client.PostAsJsonAsync(closePath,
+            new { countedCash = 0m, closingReasonId = (int)CashRegisterMovementType.ManualIncome });
+        await ErrorHandlingTests.AssertApiError(wrongClosingReason, 422);
+        using var missingClosingNotes = await client.PostAsJsonAsync(closePath,
+            new { countedCash = 0m, closingReasonId = (int)CashRegisterClosingReason.Other, notes = "  " });
+        await ErrorHandlingTests.AssertApiError(missingClosingNotes, 422);
+
+        using var closed = await client.PostAsJsonAsync(closePath,
+            new { countedCash = 0m, closingReasonId = (int)CashRegisterClosingReason.Other, notes = "  Faltante  " });
+        var closing = await ReadAsync<CashRegisterSessionResponse>(closed, HttpStatusCode.OK);
+        Assert.Equal(CashRegisterSession.ClosedStatus, closing.Status);
+        Assert.Equal(registration.AdministratorId, closing.ClosedByUserId);
+        Assert.NotNull(closing.ClosedAt);
+        Assert.Equal(0m, closing.CountedCash);
+        Assert.Equal(10000m, closing.ClosingDifference);
+        Assert.Equal((int)CashRegisterClosingReason.Other, closing.ClosingReasonId);
+        Assert.Equal("Faltante", closing.Notes);
+        Assert.Equal(-10000m, closing.Summary.ExpectedCash);
+
+        var persistedClosing = await database.CashRegisterSessions.AsNoTracking().SingleAsync(item => item.Id == session.Id);
+        Assert.Equal(-10000m, persistedClosing.ExpectedClosingAmount);
+        Assert.Equal((int)CashRegisterClosingReason.Other, persistedClosing.ClosingReasonId);
+        using var snapshot = System.Text.Json.JsonDocument.Parse(persistedClosing.ClosingSummarySnapshot!);
+        Assert.Equal(-10000m, snapshot.RootElement.GetProperty("expectedCash").GetDecimal());
+        current = await client.GetFromJsonAsync<ApiResponse<CashRegisterSessionResponse>>($"{path}/current");
+        Assert.Null(current!.Data);
+        var branchesAfterClose = await client.GetFromJsonAsync<ApiResponse<List<BranchResponse>>>("/api/v1/branches");
+        Assert.Null(Assert.Single(branchesAfterClose!.Data!, branch => branch.Id == registration.BranchId)
+            .OpenCashRegisterSession);
+        using var repeatedClose = await client.PostAsJsonAsync(closePath,
+            new { countedCash = 0m, closingReasonId = (int)CashRegisterClosingReason.EndOfShift });
+        await ErrorHandlingTests.AssertApiError(repeatedClose, 409);
+        using var lateMovement = await client.PostAsJsonAsync(movementsPath,
+            new { movementTypeId = (int)CashRegisterMovementType.ManualIncome, amount = 10000m, reason = "Cambio" });
+        await ErrorHandlingTests.AssertApiError(lateMovement, 409);
+
+        await database.CashRegisters.Where(register => register.BranchId == northId).ExecuteDeleteAsync();
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", northId);
+        using var foreignMovements = await client.GetAsync(movementsPath);
+        await ErrorHandlingTests.AssertApiError(foreignMovements, 404);
+        current = await client.GetFromJsonAsync<ApiResponse<CashRegisterSessionResponse>>($"{path}/current");
+        Assert.Null(current!.Data);
+        Assert.False(await database.CashRegisters.AnyAsync(register => register.BranchId == northId));
+
+        var attempts = await Task.WhenAll(
+            client.PostAsJsonAsync(path, new { openingAmount = 15000m }),
+            client.PostAsJsonAsync(path, new { openingAmount = 15000m }));
+        using var firstAttempt = attempts[0];
+        using var secondAttempt = attempts[1];
+        Assert.Single(attempts, response => response.StatusCode == HttpStatusCode.Conflict);
+        var success = Assert.Single(attempts, response => response.StatusCode == HttpStatusCode.Created);
+        var northSession = await ReadAsync<CashRegisterSessionResponse>(success, HttpStatusCode.Created);
+        Assert.Equal(northId, northSession.BranchId);
+        Assert.Equal(15000m, northSession.OpeningAmount);
+        Assert.Equal(1, await database.CashRegisters.CountAsync(register => register.BranchId == northId));
+        Assert.Equal(1, await database.CashRegisterSessions.CountAsync(item => item.CashRegisterId == northSession.CashRegisterId));
+
+        using var ordinaryClose = await client.PostAsJsonAsync($"{path}/{northSession.Id}/close",
+            new { countedCash = 15000m, closingReasonId = (int)CashRegisterClosingReason.EndOfShift });
+        var ordinaryClosing = await ReadAsync<CashRegisterSessionResponse>(ordinaryClose, HttpStatusCode.OK);
+        Assert.Equal((int)CashRegisterClosingReason.EndOfShift, ordinaryClosing.ClosingReasonId);
+        Assert.Null(ordinaryClosing.Notes);
+    }
+
+    private static async Task AssertTableManagementAsync(HttpClient client, Guid businessId, Guid branchId,
+        Guid northId, Guid foreignBusinessId)
+    {
+        const string tablesPath = "/api/v1/tables";
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", branchId);
+        using var listed = await client.GetAsync(tablesPath);
+        var tables = await ReadAsync<List<RestaurantTableResponse>>(listed, HttpStatusCode.OK);
+        Assert.Equal(new[] { "Mesa 1", "Mesa 2", "Mesa 3" }, tables.Select(table => table.Name));
+        Assert.All(tables, table => Assert.Equal(branchId, table.BranchId));
+
+        var table = tables[0];
+        var tablePath = $"{tablesPath}/{table.Id}";
+        var request = new UpdateRestaurantTableRequest
+        {
+            Code = tables[1].Code,
+            Name = "Mesa terraza",
+            SortOrder = 4,
+            IsActive = false,
+            Version = table.Version
+        };
+        using var duplicate = await client.PutAsJsonAsync(tablePath, request);
+        await ErrorHandlingTests.AssertApiError(duplicate, 409);
+
+        request.Code = "5";
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", northId);
+        using var wrongBranch = await client.PutAsJsonAsync(tablePath, request);
+        await ErrorHandlingTests.AssertApiError(wrongBranch, 404);
+
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", branchId);
+        using var updated = await client.PutAsJsonAsync(tablePath, request);
+        var result = await ReadAsync<RestaurantTableResponse>(updated, HttpStatusCode.OK);
+        Assert.Equal((request.Code, request.Name, request.SortOrder, false, table.Version + 1),
+            (result.Code, result.Name, result.SortOrder, result.IsActive, result.Version));
+
+        using var stale = await client.PutAsJsonAsync(tablePath, request);
+        await ErrorHandlingTests.AssertApiError(stale, 409);
+
+        using var invalidCount = await client.PostAsJsonAsync(tablesPath, new { tableCount = 0 });
+        await ErrorHandlingTests.AssertApiError(invalidCount, 400);
+
+        using var created = await client.PostAsJsonAsync(tablesPath, new { tableCount = 2 });
+        var added = await ReadAsync<List<RestaurantTableResponse>>(created, HttpStatusCode.Created);
+        Assert.Equal(new[] { "Mesa 6", "Mesa 7" }, added.Select(item => item.Name));
+        Assert.Equal(new[] { 5, 6 }, added.Select(item => item.SortOrder));
+        Assert.All(added, item =>
+        {
+            Assert.Equal(branchId, item.BranchId);
+            Assert.True(item.IsActive);
+        });
+
+        using var relisted = await client.GetAsync(tablesPath);
+        Assert.Equal(5, (await ReadAsync<List<RestaurantTableResponse>>(relisted, HttpStatusCode.OK)).Count);
+
+        MiPosApiFactory.SetScopeHeader(client, "X-Business-Id", foreignBusinessId);
+        using var foreign = await client.GetAsync(tablesPath);
+        await ErrorHandlingTests.AssertApiError(foreign, 404);
+        MiPosApiFactory.SetScopeHeader(client, "X-Business-Id", businessId);
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", null);
     }
 
     private static async Task AssertPosSettingsAsync(WebApplicationFactory<Program> api, HttpClient client,
         Guid branchId, Guid foreignBranchId)
     {
         var branchPath = $"/api/v1/branches/{branchId}";
-        var path = $"{branchPath}/pos-settings";
+        const string path = "/api/v1/pos-settings";
         using var anonymousClient = api.CreateClient();
         using var unauthorized = await anonymousClient.GetAsync(path);
         await ErrorHandlingTests.AssertApiError(unauthorized, 401);
 
-        using var foreign = await client.GetAsync($"/api/v1/branches/{foreignBranchId}/pos-settings");
+        using var missingBranchHeader = await client.GetAsync(path);
+        await ErrorHandlingTests.AssertApiError(missingBranchHeader, 400);
+
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", foreignBranchId);
+        using var foreign = await client.GetAsync(path);
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", branchId);
         await ErrorHandlingTests.AssertApiError(foreign, 404);
 
         using var read = await client.GetAsync(path);
@@ -311,6 +582,9 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         var branch = await ReadAsync<BranchResponse>(branchRead, HttpStatusCode.OK);
         Assert.False(branch.UsesTables);
         Assert.Equal("Calle 10", branch.Address);
+
+        using var tablesDisabled = await client.PostAsJsonAsync("/api/v1/tables", new { tableCount = 1 });
+        await ErrorHandlingTests.AssertApiError(tablesDisabled, 422);
 
         using var stale = await client.PutAsJsonAsync(path, request);
         await ErrorHandlingTests.AssertApiError(stale, 409);
@@ -376,7 +650,7 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         Assert.Contains(filtered!.Data!, item => item.Id == medellin.Id);
         Assert.All(filtered.Data!, item => Assert.Equal(antioquia.Id, item.ParentId));
 
-        var branchPath = $"{BusinessesPath}/{business.Id}/branches";
+        var branchPath = "/api/v1/branches";
         var updatePath = $"/api/v1/branches/{branch.Id}";
         var branchRequest = new UpdateBranchRequest
         {
@@ -413,7 +687,6 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         branchRequest.Phone = "3001234567";
         branchRequest.TimeZone = "America/Bogota";
         branchRequest.UsesTables = true;
-        branchRequest.InventoryEnabled = true;
         branchRequest.IsActive = false;
         branchRequest.OperationModeId = (int)OperationMode.CashRegisterAndWaiters;
         using var invalidMode = await client.PutAsJsonAsync(updatePath, branchRequest);
@@ -433,7 +706,6 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         Assert.Equal(antioquia.Id, persistedBranch.DepartmentId);
         Assert.Equal(medellin.Id, persistedBranch.MunicipalityId);
         Assert.True(persistedBranch.UsesTables);
-        Assert.True(persistedBranch.InventoryEnabled);
         Assert.False(persistedBranch.IsActive);
 
         medellin.IsActive = false;
@@ -477,7 +749,7 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         new()
         {
             Name = "Mercado",
-            Branch = new InitialBranchRequest { Name = "Sede inicial" },
+            Branches = [new InitialBranchRequest { Name = "Sede inicial" }],
             Administrator = new InitialAdministratorRequest
             {
                 Username = $"admin@{suffix}", FirstName = "Ana", LastName = "Gómez", Email = $"admin-{suffix}@example.com",
@@ -494,13 +766,13 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         };
 
     private static async Task<(CreateBusinessResponse Registration, BusinessResponse Business)> RegisterBusinessAsync(
-        HttpClient client, CreateBusinessRequest request, WebApplicationFactory<Program> api)
+        HttpClient client, CreateBusinessRequest request)
     {
         using var response = await client.PostAsJsonAsync(BusinessesPath, request);
         var registration = await ReadAsync<CreateBusinessResponse>(response, HttpStatusCode.Created);
         Assert.NotNull(response.Headers.Location);
         Assert.Equal($"{BusinessesPath}/{registration.BusinessId}", response.Headers.Location.AbsolutePath);
-        MiPosApiFactory.Authorize(api, client, registration.BusinessId);
+        await UserAdministrationTests.AuthorizeAsync(client, request.Administrator.Username, request.Administrator.Password);
         using var detail = await client.GetAsync(response.Headers.Location);
         return (registration, await ReadAsync<BusinessResponse>(detail, HttpStatusCode.OK));
     }

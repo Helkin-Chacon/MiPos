@@ -32,7 +32,6 @@ internal class BranchConfiguration : IEntityTypeConfiguration<Branch>
             .HasColumnType("varchar").HasDefaultValue(Branch.DefaultPackagingChargeMode);
         builder.Property(entity => entity.DefaultDeliveryFee).HasColumnName("default_delivery_fee").HasPrecision(18, 2);
         builder.Property(entity => entity.AllowDeliveryFeeOverride).HasColumnName("allow_delivery_fee_override").HasDefaultValue(true);
-        builder.Property(entity => entity.InventoryEnabled).HasColumnName("inventory_enabled").HasDefaultValue(false);
         builder.Property(entity => entity.TimeZone).HasColumnName("time_zone").HasColumnType("varchar");
         builder.Property(entity => entity.IsActive).HasColumnName("is_active").HasDefaultValue(true);
         builder.Property(entity => entity.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");

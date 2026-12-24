@@ -8,9 +8,11 @@ namespace MiPos.Application.Typologies.Services;
 
 public class TypologyService(IMiPosDbContext dbContext) : ITypologyService
 {
+    private const int RetiredComboTypeId = 14;
+
     public async Task<List<TypologyResponse>> GetTypologiesAsync(int? groupId, int? parentId, CancellationToken cancellationToken)
     {
-        var query = dbContext.Typologies.AsNoTracking();
+        var query = dbContext.Typologies.AsNoTracking().Where(typology => typology.Id != RetiredComboTypeId);
         if (groupId is int requestedGroupId)
         {
             query = query.Where(typology => typology.GroupId == requestedGroupId);
@@ -42,7 +44,7 @@ public class TypologyService(IMiPosDbContext dbContext) : ITypologyService
     public async Task<TypologyResponse> GetTypologyByIdAsync(int typologyId, CancellationToken cancellationToken)
     {
         var typology = await dbContext.Typologies.AsNoTracking()
-            .SingleOrDefaultAsync(typology => typology.Id == typologyId, cancellationToken)
+            .SingleOrDefaultAsync(typology => typology.Id == typologyId && typology.Id != RetiredComboTypeId, cancellationToken)
             ?? throw new NotFoundException("Tipología no encontrada", "No existe una tipología con ese identificador.");
 
         return new TypologyResponse

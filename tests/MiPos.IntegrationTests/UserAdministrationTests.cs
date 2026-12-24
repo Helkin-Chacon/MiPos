@@ -7,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using MiPos.Api.Responses;
 using MiPos.Application.Identity.Responses;
 using MiPos.Application.Organization.Requests;
+using MiPos.Application.Organization.Responses;
 using MiPos.Domain.Constants.Identity;
 using MiPos.Domain.Entities.Identity;
 using MiPos.Infrastructure.Persistence;
@@ -44,7 +45,7 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
     }
 
     [PostgresFact]
-    public async Task AuthorizedUsersManageOnlyTheirOwnBusinessUsers()
+    public async Task UserAdministrationUsesTheScopeHeaders()
     {
         var connection = Environment.GetEnvironmentVariable(ConnectionVariable)!;
         Assert.StartsWith("mipos_test_", new NpgsqlConnectionStringBuilder(connection).Database);
@@ -55,6 +56,10 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(20));
         var owner = await AddBusinessAsync(database, "own", password);
         var foreign = await AddBusinessAsync(database, "foreign", password);
+        var branchId = await database.Branches.Where(branch => branch.BusinessId == owner.BusinessId)
+            .Select(branch => branch.Id).SingleAsync();
+        var foreignBranchId = await database.Branches.Where(branch => branch.BusinessId == foreign.BusinessId)
+            .Select(branch => branch.Id).SingleAsync();
         var cashierRole = await database.Roles.SingleAsync(role =>
             role.BusinessId == owner.BusinessId && role.Code == RoleCodes.Cashier);
 
@@ -68,7 +73,41 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         using var employeeClient = api.CreateClient();
         await AuthorizeAsync(client, owner.Username, password);
 
+        using var invalidScope = new HttpRequestMessage(HttpMethod.Get, UsersPath);
+        invalidScope.Headers.Add("X-Branch-Id", "invalid");
+        using var invalidScopeResponse = await client.SendAsync(invalidScope);
+        await ErrorHandlingTests.AssertApiError(invalidScopeResponse, 400);
+
         Assert.Empty(await ListUsersAsync(client));
+        const string branchesPath = "/api/v1/branches";
+        const string posSettingsPath = "/api/v1/pos-settings";
+        using var secondBranchResponse = await client.PostAsJsonAsync(branchesPath, new { name = "Segunda" });
+        Assert.Equal(HttpStatusCode.Created, secondBranchResponse.StatusCode);
+        var secondBranch = (await secondBranchResponse.Content.ReadFromJsonAsync<
+            ApiResponse<BranchResponse>>())!.Data!;
+        var secondBranchId = secondBranch.Id;
+        var ownerProfile = await client.GetFromJsonAsync<ApiResponse<UserProfileResponse>>("/api/v1/profile");
+        Assert.Null(ownerProfile!.Data!.BranchId);
+        Assert.Equal(new[] { branchId, secondBranchId }, ownerProfile.Data.Branches.Select(branch => branch.Id));
+        Assert.Equal(new[] { "Principal", "Segunda" }, ownerProfile.Data.Branches.Select(branch => branch.Name));
+
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", branchId);
+        using var ownerFirstBranch = await client.GetAsync(posSettingsPath);
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", secondBranchId);
+        using var ownerSecondBranch = await client.GetAsync(posSettingsPath);
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", foreignBranchId);
+        using var ownerForeignBranch = await client.GetAsync(posSettingsPath);
+        Assert.Equal(HttpStatusCode.OK, ownerFirstBranch.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, ownerSecondBranch.StatusCode);
+        await ErrorHandlingTests.AssertApiError(ownerForeignBranch, 404);
+
+        using var foreignAssignment = await client.PostAsJsonAsync(UsersPath, new
+        {
+            username = "employee", password, firstName = "Ana", lastName = "Ruiz", email = "ana@example.com",
+            roleId = cashierRole.Id
+        });
+        await ErrorHandlingTests.AssertApiError(foreignAssignment, 404);
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", branchId);
         using var foreignRole = await client.PostAsJsonAsync(UsersPath, new
         {
             username = "employee", password, firstName = "Ana", lastName = "Ruiz", email = "ana@example.com",
@@ -84,11 +123,48 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var employee = (await created.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
         Assert.Equal("Employee", employee.Username);
+        Assert.Equal(branchId, employee.BranchId);
         Assert.Equal(RoleCodes.Cashier, employee.RoleCode);
         Assert.Equal(cashierRole.Name, employee.RoleName);
         Assert.True(employee.IsActive);
         var employeePath = $"{UsersPath}/{employee.Id}";
-        await AuthorizeAsync(employeeClient, "EMPLOYEE", password);
+        var employeeProfile = await AuthorizeAsync(employeeClient, "EMPLOYEE", password);
+        Assert.Equal(branchId, employeeProfile.BranchId);
+        Assert.Equal(branchId, Assert.Single(employeeProfile.Branches).Id);
+        MiPosApiFactory.SetScopeHeader(employeeClient, "X-Branch-Id", null);
+        using var missingBranchHeader = await employeeClient.GetAsync(branchesPath);
+        await ErrorHandlingTests.AssertApiError(missingBranchHeader, 400);
+
+        using var requestedBranch = new HttpRequestMessage(HttpMethod.Get, branchesPath);
+        requestedBranch.Headers.Add("X-Branch-Id", secondBranchId.ToString());
+        using var requestedBranchResponse = await employeeClient.SendAsync(requestedBranch);
+        Assert.Equal(HttpStatusCode.OK, requestedBranchResponse.StatusCode);
+        var availableBranches = await requestedBranchResponse.Content.ReadFromJsonAsync<ApiResponse<List<BranchResponse>>>();
+        Assert.Equal(secondBranchId, Assert.Single(availableBranches!.Data!).Id);
+
+        using var foreignBranchRequest = new HttpRequestMessage(HttpMethod.Get, branchesPath);
+        foreignBranchRequest.Headers.Add("X-Branch-Id", foreignBranchId.ToString());
+        using var foreignBranchResponse = await employeeClient.SendAsync(foreignBranchRequest);
+        Assert.Equal(HttpStatusCode.OK, foreignBranchResponse.StatusCode);
+        Assert.Empty((await foreignBranchResponse.Content.ReadFromJsonAsync<ApiResponse<List<BranchResponse>>>())!.Data!);
+
+        using var ownerBranchRequest = new HttpRequestMessage(HttpMethod.Get, branchesPath);
+        ownerBranchRequest.Headers.Add("X-Branch-Id", secondBranchId.ToString());
+        using var ownerBranchResponse = await client.SendAsync(ownerBranchRequest);
+        Assert.Equal(HttpStatusCode.OK, ownerBranchResponse.StatusCode);
+        var ownerBranches = await ownerBranchResponse.Content.ReadFromJsonAsync<ApiResponse<List<BranchResponse>>>();
+        Assert.Equal(new[] { branchId, secondBranchId }.Order(), ownerBranches!.Data!.Select(branch => branch.Id).Order());
+
+        MiPosApiFactory.SetScopeHeader(employeeClient, "X-Branch-Id", branchId);
+        using var ownPos = await employeeClient.GetAsync(posSettingsPath);
+        MiPosApiFactory.SetScopeHeader(employeeClient, "X-Branch-Id", secondBranchId);
+        using var otherPos = await employeeClient.GetAsync(posSettingsPath);
+        using var employeePosUpdate = await employeeClient.PutAsJsonAsync(posSettingsPath, new { });
+        Assert.Equal(HttpStatusCode.OK, ownPos.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, otherPos.StatusCode);
+        var otherSettings = await otherPos.Content.ReadFromJsonAsync<ApiResponse<PosSettingsResponse>>();
+        Assert.Equal(secondBranchId, otherSettings!.Data!.BranchId);
+        await ErrorHandlingTests.AssertApiError(employeePosUpdate, 403);
         using var employeeList = await employeeClient.GetAsync(UsersPath);
         await ErrorHandlingTests.AssertApiError(employeeList, 403);
         using var ownProfile = await employeeClient.PutAsJsonAsync("/api/v1/profile", new
@@ -103,6 +179,11 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         var employeeDetails = await client.GetFromJsonAsync<ApiResponse<UserResponse>>(employeePath);
         Assert.Equal(employee.Id, employeeDetails!.Data!.Id);
         Assert.Equal(cashierRole.Name, employeeDetails.Data.RoleName);
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", secondBranchId);
+        using var emptyBranchUsers = await client.GetAsync(UsersPath);
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", branchId);
+        Assert.Equal(HttpStatusCode.OK, emptyBranchUsers.StatusCode);
+        Assert.Empty((await emptyBranchUsers.Content.ReadFromJsonAsync<ApiResponse<List<UserResponse>>>())!.Data!);
         using var foreignDetails = await client.GetAsync($"{UsersPath}/{foreign.Id}");
         await ErrorHandlingTests.AssertApiError(foreignDetails, 404);
 
@@ -124,6 +205,7 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         using var foreignStatus = await client.PatchAsJsonAsync($"{UsersPath}/{foreign.Id}/status", new { isActive = false });
         await ErrorHandlingTests.AssertApiError(foreignStatus, 404);
 
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", null);
         var ownerStatusPath = $"{UsersPath}/{owner.Id}/status";
         using var lastAdministrator = await client.PatchAsJsonAsync(ownerStatusPath, new { isActive = false });
         await ErrorHandlingTests.AssertApiError(lastAdministrator, 403);
@@ -146,6 +228,16 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         Assert.True(updatedEmployee.IsActive);
         await AuthorizeAsync(employeeClient, updatedEmployee.Username, password);
 
+        using var forbiddenBusinessUpdate = await employeeClient.PutAsJsonAsync(
+            $"/api/v1/businesses/{owner.BusinessId}", new { name = "Cambio de negocio" });
+        using var forbiddenBranchCreation = await employeeClient.PostAsJsonAsync(branchesPath, new { name = "Otra sede" });
+        using var forbiddenBranchUpdate = await employeeClient.PutAsJsonAsync(
+            $"/api/v1/branches/{branchId}", new { name = "Cambio de sede" });
+        await ErrorHandlingTests.AssertApiError(forbiddenBusinessUpdate, 403);
+        await ErrorHandlingTests.AssertApiError(forbiddenBranchCreation, 403);
+        await ErrorHandlingTests.AssertApiError(forbiddenBranchUpdate, 403);
+
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", null);
         using var selfDeactivation = await client.PatchAsJsonAsync(ownerStatusPath, new { isActive = false });
         await ErrorHandlingTests.AssertApiError(selfDeactivation, 403);
         using var missingStatus = await client.PatchAsJsonAsync(employeePath + "/status", new { });
@@ -170,6 +262,7 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         };
         using var forbiddenAdministrator = await employeeClient.PostAsJsonAsync(UsersPath, newAdministrator);
         await ErrorHandlingTests.AssertApiError(forbiddenAdministrator, 403);
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", branchId);
         using var allowedAdministrator = await client.PostAsJsonAsync(UsersPath, newAdministrator);
         Assert.Equal(HttpStatusCode.Created, allowedAdministrator.StatusCode);
         var otherAdministrator = (await allowedAdministrator.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
@@ -206,6 +299,7 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         });
         await ErrorHandlingTests.AssertApiError(forbiddenOwner, 403);
 
+        MiPosApiFactory.SetScopeHeader(employeeClient, "X-Branch-Id", secondBranchId);
         using var cashierResponse = await employeeClient.PostAsJsonAsync(UsersPath, new
         {
             username = "another-cashier", password, firstName = "Ana", lastName = "Ruiz",
@@ -213,11 +307,17 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         });
         Assert.Equal(HttpStatusCode.Created, cashierResponse.StatusCode);
         var cashier = (await cashierResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
+        Assert.Equal(secondBranchId, cashier.BranchId);
         using var forbiddenPromotion = await employeeClient.PutAsJsonAsync($"{UsersPath}/{cashier.Id}", new
         {
             cashier.Username, cashier.FirstName, cashier.LastName, cashier.Email, roleId = administratorRoleId
         });
         await ErrorHandlingTests.AssertApiError(forbiddenPromotion, 403);
+
+        await database.Branches.Where(branch => branch.Id == secondBranchId)
+            .ExecuteUpdateAsync(branches => branches.SetProperty(branch => branch.IsActive, false));
+        var profileWithInactiveBranch = await client.GetFromJsonAsync<ApiResponse<UserProfileResponse>>("/api/v1/profile");
+        Assert.Equal(branchId, Assert.Single(profileWithInactiveBranch!.Data!.Branches).Id);
     }
 
     private static async Task<User> AddBusinessAsync(MiPosDbContext database, string code, string password)
@@ -225,7 +325,7 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         var business = await MiPosApiFactory.CreateBusinessService(database).CreateBusinessAsync(new CreateBusinessRequest
         {
             Name = code,
-            Branch = new InitialBranchRequest { Name = "Principal" },
+            Branches = [new InitialBranchRequest { Name = "Principal" }],
             Administrator = new InitialAdministratorRequest
             {
                 Username = $"admin-{code}", FirstName = "Ana", LastName = "Ruiz", Email = $"admin-{code}@example.com", Password = password
@@ -234,12 +334,20 @@ public class UserAdministrationTests(MiPosApiFactory factory) : IClassFixture<Mi
         return await database.Users.SingleAsync(user => user.BusinessId == business.BusinessId);
     }
 
-    private static async Task AuthorizeAsync(HttpClient client, string username, string password)
+    internal static async Task<UserProfileResponse> AuthorizeAsync(HttpClient client, string username, string password)
     {
         using var login = await client.PostAsJsonAsync("/api/v1/auth/login", new { username, password });
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         var envelope = await login.Content.ReadFromJsonAsync<ApiResponse<LoginResponse>>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", envelope!.Data!.AccessToken);
+        MiPosApiFactory.SetScopeHeader(client, "X-Business-Id", null);
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", null);
+
+        var response = await client.GetFromJsonAsync<ApiResponse<UserProfileResponse>>("/api/v1/profile");
+        var profile = response!.Data!;
+        MiPosApiFactory.SetScopeHeader(client, "X-Business-Id", profile.BusinessId);
+        MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", profile.BranchId);
+        return profile;
     }
 
     private static async Task<List<UserResponse>> ListUsersAsync(HttpClient client)

@@ -5,6 +5,7 @@ using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Organization.Interfaces;
 using MiPos.Application.Organization.Requests;
 using MiPos.Application.Organization.Responses;
+using MiPos.Domain.Constants.Identity;
 
 namespace MiPos.Api.Controllers;
 
@@ -36,7 +37,7 @@ public class BusinessesController(IBusinessService service, IRequestContext requ
             new ApiResponse<CreateBusinessResponse> { Data = result });
     }
 
-    [Authorize]
+    [Authorize(Policy = PermissionCodes.SuperAdminNeeded)]
     [HttpPut("{businessId:guid}")]
     [EndpointName("UpdateBusiness")]
     public async Task<ActionResult<ApiResponse<BusinessResponse>>> UpdateBusiness(

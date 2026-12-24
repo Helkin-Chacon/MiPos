@@ -11,10 +11,10 @@ public class BranchResponse
     public string? Phone { get; set; }
     public int OperationModeId { get; set; }
     public bool UsesTables { get; set; }
-    public bool InventoryEnabled { get; set; }
     public string TimeZone { get; set; } = string.Empty;
     public bool IsActive { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public long Version { get; set; }
+    public OpenBranchCashRegisterSessionResponse? OpenCashRegisterSession { get; set; }
 }

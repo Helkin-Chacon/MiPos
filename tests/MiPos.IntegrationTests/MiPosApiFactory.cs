@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MiPos.Api.Identity;
+using MiPos.Application.Catalog.Services;
 using MiPos.Application.Identity.Models;
 using MiPos.Application.Identity.Services;
 using MiPos.Application.Organization.Services;
@@ -34,7 +35,16 @@ public class MiPosApiFactory : WebApplicationFactory<Program>
     {
         var requestContext = new RequestContext(new HttpContextAccessor());
         return new BusinessService(dbContext, new PasswordHasher<User>(), new BranchService(dbContext),
-            new RoleService(dbContext, requestContext));
+            new RoleService(dbContext, requestContext), new CategoryService(dbContext));
+    }
+
+    internal static void SetScopeHeader(HttpClient client, string header, Guid? value)
+    {
+        client.DefaultRequestHeaders.Remove(header);
+        if (value.HasValue)
+        {
+            client.DefaultRequestHeaders.Add(header, value.Value.ToString());
+        }
     }
 
     internal static HttpClient CreateAuthenticatedClient(WebApplicationFactory<Program> factory)

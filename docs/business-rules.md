@@ -80,8 +80,12 @@ Table management can be enabled independently at branch level.
 ## 4. Users, Roles and Permissions
 
 Each user belongs to a business and has exactly one role from that business.
-Permissions are assigned through that role. Individual permission grants and
-individual branch assignments are outside the initial authorization model.
+Permissions are assigned through that role. Each administrator, cashier, and
+user of a custom role is assigned to one branch of the business. The
+`SUPERADMIN` has no fixed branch and can operate in every active branch of
+their business. The MVP uses the scope selected by the frontend for user,
+branch, and POS settings requests. Protected operations still require their
+role permissions.
 
 Permissions form a global catalog maintained by the development team.
 Each business owns its roles and their assignments. New and existing businesses
@@ -90,7 +94,8 @@ start with three roles:
 - `SUPERADMIN` (Superadministrador) is the business owner provisioned at
   registration. Only the owner can assign `ADMINISTRATOR` to another user.
 - `ADMINISTRATOR` (Administrador) has the same operational permissions.
-  Both reserved roles retain all catalog permissions, including future entries.
+  Both reserved roles receive shared catalog permissions, including future entries.
+  Only `SUPERADMIN` receives `SUPERADMIN_NEEDED`, which cannot be delegated.
 - `CASHIER` (Cajero) starts with `POS_SELL` and `CASH_REGISTER_OPEN_CLOSE`.
   Each business can customize the permissions assigned to its cashier role.
 
@@ -102,7 +107,8 @@ start with three roles:
 | `ADMIN_ACCESS` | Entrada al panel administrativo |
 | `CATALOG_ACCESS` | Categorías, productos y combos |
 | `REPORTS_ACCESS` | Todos los reportes |
-| `SETTINGS_ACCESS` | Negocio, operación del POS, métodos de pago e impresión |
+| `SETTINGS_ACCESS` | Configuración de la operación del POS, métodos de pago e impresión |
+| `SUPERADMIN_NEEDED` | Edición del negocio y creación o edición de sedes |
 | `USERS_AND_ROLES_MANAGE` | Administración de usuarios, roles y permisos |
 | `SANITATION_ACCESS` | Módulo de sanidad |
 | `BILLING_ACCESS` | Facturación electrónica |
@@ -116,10 +122,11 @@ permission updates protect both reserved roles and their complete
 sets of assignments.
 
 User management requires a valid JWT with `USERS_AND_ROLES_MANAGE` and is
-scoped to the authenticated business. The profile uses the authenticated user
-and business and requires a valid JWT. The assigned role must be active and
-belong to that business. Users
-cannot deactivate their own account. Deactivation and role changes must preserve
+scoped to the business and optional branch sent by the frontend. Creating
+an account requires a branch in that business. The profile uses the
+authenticated user and business and requires a valid JWT. The assigned role
+must be active and belong to that business. Users cannot deactivate their
+own account. Deactivation and role changes must preserve
 at least one active administrator or superadministrator in the business. The owner
 account can update its personal details through the profile endpoint.
 
@@ -136,6 +143,7 @@ Initial groups include:
 - UNIT_OF_MEASURE
 - ORDER_TYPE
 - CASH_REGISTER_MOVEMENT_TYPE
+- CASH_REGISTER_CLOSING_REASON
 - INVENTORY_MOVEMENT_TYPE
 - PRINTER_CONNECTION_TYPE
 - PRINT_DOCUMENT_TYPE
@@ -193,8 +201,10 @@ Categories are configurable by each business.
 
 ### Prices
 
-Each sellable product has one current sale price in the business currency.
-Non-sellable products may omit the price.
+The business selects shared prices or prices per branch during registration.
+Products and combos use the price for the selected scope in the business
+currency. In per-branch mode, a missing price is pending configuration for
+that branch. Non-sellable products may omit the price.
 
 The price assigned to an order item is preserved when the item
 is added to the order.
@@ -203,7 +213,11 @@ Later catalog price changes must not modify existing order items.
 
 ## 7. Combos
 
-A combo is a sellable product composed of other products.
+A combo is a sellable product composed of other products. It belongs to the
+reserved `COMBOS` category of the business. Registration creates the category
+automatically. For existing businesses, creating the first combo also creates
+the category when needed. Only the combo workflow assigns products to this
+category. The category code stays fixed and the category stays active.
 
 Each combo has:
 
@@ -275,7 +289,6 @@ Each table may have:
 
 - Code
 - Name
-- Optional capacity
 - Display order
 - Active status
 
@@ -293,7 +306,8 @@ orders for the same table.
 
 The table becomes available after its order is closed or canceled.
 
-The number of tables must be configurable.
+The number of tables must be configurable. When a branch is created, an
+initial count can provision active tables in display order.
 
 The interface must support establishments with at least 30 tables
 without requiring database changes.
@@ -329,7 +343,7 @@ cash register session.
 
 Each order item must preserve the relevant product information:
 
-- Product code
+- Product barcode, when available
 - Product name
 - Quantity
 - Unit of measure
@@ -454,6 +468,11 @@ Only one session may be open per cash register at a time.
 
 ### Opening
 
+A new branch starts with a main cash register. If an existing branch
+has no main cash register, opening its first session creates the register
+in the same operation. The authenticated user who opens the session is
+its initial responsible user. The opening amount can be zero.
+
 Opening a cash register session requires:
 
 - Responsible user
@@ -483,6 +502,10 @@ Sales payments must not be duplicated as manual
 cash register movements.
 
 ### Closing
+
+Every new closing records an active reason from `CASH_REGISTER_CLOSING_REASON`.
+The available reasons are end of shift, operator change, business closing,
+operational incident, and other. The other reason requires a comment.
 
 Closing a cash register session must provide:
 
@@ -565,12 +588,15 @@ Customer relationship management is outside the initial scope.
 Inventory is included in the database model but may be
 implemented after the initial sales workflows.
 
-Inventory may be enabled or disabled per branch.
-
-Each product may independently indicate whether inventory
-tracking is required.
-
-Inventory balances are maintained per product and branch.
+The business selects disabled, shared, or per-branch inventory during
+registration. Tracking is configured per product in the selected scope.
+In shared mode, all branches use the same product balance and movements
+identify their originating branch. The frontend disables the product
+tracking controls when inventory is disabled. The frontend displays both
+registration modes as read-only after registration.
+Enabling tracking for the first time records the initial balance.
+Disabling tracking preserves the balance and its movement history.
+Catalog details such as the product name remain shared by the business.
 
 The database supports:
 
@@ -598,7 +624,7 @@ The following rules require further definition before
 implementing inventory:
 
 - Stock deduction timing
-- Negative inventory policy
+- Negative inventory policy for automatic stock deductions
 - Product reservations
 - Combo component deductions
 - Ingredient and recipe management

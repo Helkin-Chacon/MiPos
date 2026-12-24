@@ -12,7 +12,6 @@ public class Product
     public string? ImagePath { get; set; }
     public int UnitOfMeasureId { get; set; }
     public decimal? Price { get; set; }
-    public bool TracksInventory { get; set; }
     public bool IsSellable { get; set; } = true;
     public string? TaxCode { get; set; }
     public decimal? TaxRate { get; set; }

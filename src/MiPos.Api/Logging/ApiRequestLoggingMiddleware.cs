@@ -1,8 +1,8 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using MiPos.Api.Controllers;
+using MiPos.Api.Operations;
 using MiPos.Api.Responses;
 
 namespace MiPos.Api.Logging;
@@ -10,13 +10,7 @@ namespace MiPos.Api.Logging;
 internal class ApiRequestLoggingMiddleware(RequestDelegate next, ILogger<ApiRequestLoggingMiddleware> logger)
 {
     private static readonly JsonSerializerOptions DebugJsonOptions = new() { WriteIndented = true };
-    private static readonly string[] DebugHeaderNames = ["Accept", "Content-Type", "X-Device-DateTime"];
-
-    private static readonly string[] DeviceDateTimeFormats =
-    [
-        "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'",
-        "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz"
-    ];
+    private static readonly string[] DebugHeaderNames = ["Accept", "Content-Type", OperationContext.DeviceDateTimeHeader];
 
     public async Task InvokeAsync(HttpContext context, OperationalLogWriter writer)
     {
@@ -57,7 +51,7 @@ internal class ApiRequestLoggingMiddleware(RequestDelegate next, ILogger<ApiRequ
             var entry = new ApiRequestLog
             {
                 Category = "ApiRequest",
-                DeviceDateTime = GetDeviceDateTime(context.Request),
+                DeviceDateTime = OperationContext.ReadDeviceDateTime(context.Request.Headers[OperationContext.DeviceDateTimeHeader]),
                 ServiceName = action is null ? null : $"{action.ControllerName}/{action.ActionName}",
                 ExecutionTimeMs = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds,
                 Response = capture?.GetResponse(),
@@ -96,15 +90,5 @@ internal class ApiRequestLoggingMiddleware(RequestDelegate next, ILogger<ApiRequ
             ============= END API REQUEST ===========
 
             """);
-    }
-
-    private static DateTimeOffset? GetDeviceDateTime(HttpRequest request)
-    {
-        var values = request.Headers["X-Device-DateTime"];
-        return values.Count == 1 &&
-            DateTimeOffset.TryParseExact(values[0], DeviceDateTimeFormats, CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var deviceDateTime)
-            ? deviceDateTime
-            : null;
     }
 }

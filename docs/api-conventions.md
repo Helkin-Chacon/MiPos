@@ -75,7 +75,7 @@ example, `GetBranchesByBusinessId` calls `GetBranchesByBusinessIdAsync`.
 Name identifier parameters for the resource they identify, such as
 `businessId`, `branchId`, and `typologyId`. In nested routes, use the
 parent resource's identifier when the route is scoped to that parent.
-For example, `/api/v1/businesses/{businessId}/branches` uses `businessId`,
+For example, `/api/v1/businesses/{businessId}` uses `businessId`,
 and `/api/v1/branches/{branchId}` uses `branchId`.
 
 Keep the identifier name consistent across the route template, controller
@@ -286,18 +286,18 @@ internet access.
 
 Authorization must be enforced by the backend.
 
-- Validate business ownership.
-- Validate branch access where applicable.
-- Do not trust client-supplied user or business identifiers
-  without validating the authenticated context.
+- Apply the required JWT permissions on protected endpoints.
+- The MVP endpoints for users, branches, POS settings and products use the frontend
+  headers as their data scope. They do not verify scope membership against
+  the authenticated account. Other business routes check the JWT business.
 - Do not expose passwords, password hashes, tokens,
   or authentication secrets.
 
 POST `/api/v1/auth/login` accepts `username` and `password` over HTTPS.
 The server looks up the globally unique username and uses the business
 associated with that account.
-Success returns `data.accessToken` in the standard envelope. Invalid
-credentials return a generic 401.
+Success returns `data.accessToken` in the standard envelope.
+Invalid credentials return a generic 401.
 
 Send the JWT in `Authorization: Bearer <accessToken>` on protected requests.
 The default lifetime is 12 hours. The token carries the role and permissions
@@ -306,9 +306,15 @@ check ownership using the authenticated business claim. Access to protected
 endpoints requires a valid JWT. User administration also requires the
 `USERS_AND_ROLES_MANAGE` permission claim.
 
-Authenticated users can read their current profile with `GET /api/v1/profile`.
-The profile includes `roleName` and `permissions`, an array of permission
-codes ordered by code for the user's current role in their business.
+After login, call `GET /api/v1/profile` with the JWT and without scope
+headers. The profile returns `businessId`, the account's assigned `branchId`
+(null for the owner), and `branches` with each available branch's `id` and
+`name`. The owner receives all active branches of the business. Other users
+receive their assigned branch if it is active. The list is ordered by name
+and ID. Use `businessId` for `X-Business-Id` and the selected branch ID for
+`X-Branch-Id`. Clients can select `branches[0].id` by default when the list
+has entries. The profile also includes `roleName` and `permissions`, ordered
+by code.
 Send `username`, `firstName`, `lastName`, and `email` to `PUT /api/v1/profile`.
 Use `PUT /api/v1/profile/password` for `currentPassword` and `newPassword`.
 Both routes identify the user from the JWT.
@@ -316,14 +322,209 @@ Successful updates return `data: true`. A duplicate username returns 409
 and an incorrect current password returns 422. Existing JWTs remain valid until
 their original expiration after a password change.
 
-### Product prices
+### Initial restaurant tables
+
+Each member of `branches` in `POST /api/v1/businesses` and the body of
+`POST /api/v1/branches` accept `tableCount`. With `usesTables: true`,
+a positive count creates that many active tables in the new branch,
+starting at Mesa 1. The count defaults to zero and has a limit of 1000
+per request. A positive count with `usesTables: false` returns 422.
+The branch and its tables are saved together.
+
+### Cash register opening
+
+Each new branch receives a main cash register. Both operations require
+`X-Business-Id` and `X-Branch-Id` and validate the user's access to the branch.
+
+- `GET /api/v1/cash-register-sessions/current` (GetCurrentCashRegisterSession)
+  returns the current session in `data`, or `data: null` if the branch has no open session.
+  A session includes `summary` with `totalSold`, `cashSales`, `transferSales`,
+  `manualIncome`, `manualWithdrawals`, and `expectedCash`. Sales totals use
+  confirmed sales. Payment totals use approved cash or bank transfer payments
+  net of reversals. Expected cash is the opening amount plus net cash payments
+  and manual income, minus manual withdrawals.
+- `POST /api/v1/cash-register-sessions` (OpenCashRegisterSession) accepts only
+  `openingAmount`. The amount is nonnegative and admits up to two decimal places.
+  The authenticated user is both the opener and responsible user. If the
+  branch has no main register yet, the server creates it with the session.
+
+Opening returns 201 with the session in `data`, including `id`,
+`cashRegisterId`, `cashRegisterName`, `openedByUserId`, `responsibleUserId`,
+`responsibleUserName`, `status`, `openingAmount`, and `openedAt`.
+An already open register returns 409.
+
+### Manual cash register movements
+
+Use the same business and branch scope as cash register opening.
+
+- `GET /api/v1/cash-register-sessions/{sessionId}/movements`
+  (GetCashRegisterMovements) returns manual movements in `data`, newest first.
+- `POST /api/v1/cash-register-sessions/{sessionId}/movements`
+  (CreateCashRegisterMovement) records a movement for an open session and
+  returns 201 with the movement in `data`. The request includes
+  `movementTypeId` (24 for manual income or 25 for withdrawal), a positive
+  `amount` with up to two decimals, and a `reason`. The server records the
+  authenticated user and operation time.
+
+This flow records manual cash movements. The available cash balance and sales
+payments are outside this operation.
+
+### Cash register closing
+
+For the superadmin listing their own business with `GET /api/v1/branches`,
+each branch includes `openCashRegisterSession`. It contains `id`, `openedAt`,
+`responsibleUserId`, and `responsibleUserName` when the active branch's main
+register has an open session. Otherwise it is null. To close from the list,
+send the session ID in the URL and that branch's ID in `X-Branch-Id`.
+Refreshing the list after closing clears the open-session entry.
+
+`POST /api/v1/cash-register-sessions/{sessionId}/close` (CloseCashRegisterSession)
+accepts a nonnegative `countedCash`, a required `closingReasonId`, and `notes`.
+Load active options from `GET /api/v1/typologies?groupId=13`.
+When the reason is `OTHER` (43), require a nonblank comment in `notes`.
+Notes are optional for the other reasons.
+
+```json
+{
+  "countedCash": 85000,
+  "closingReasonId": 43,
+  "notes": "Fue necesario cerrar antes de lo previsto."
+}
+```
+
+The API recalculates the closing summary and returns the closed session in
+`data`, including `closedByUserId`, `closedAt`, `countedCash`,
+`closingDifference`, `closingReasonId` and `notes`. An invalid or inactive
+reason or a missing comment for `OTHER` returns 422. An already closed
+session returns 409. The current-session endpoint returns `data: null`
+after closing until a new shift opens.
+
+### Restaurant table management
+
+`GET /api/v1/tables` (GetTables) returns all tables for the active branch in
+`data`, including inactive tables, ordered by `sortOrder` and then `code`.
+Table operations require `X-Business-Id` and `X-Branch-Id` and validate
+that the branch is available to the authenticated user.
+
+`POST /api/v1/tables` (CreateTables) requires `SETTINGS_ACCESS` and accepts
+only `tableCount` (1 through 1000). The branch must have table management
+enabled. The API creates the tables together, appends them in display order,
+and generates distinct codes and names. It returns 201 with the created tables
+in `data`. The count represents new tables to add to the branch.
+
+`PUT /api/v1/tables/{tableId}` (UpdateTable) requires `SETTINGS_ACCESS` and
+accepts `code`, `name`, `sortOrder`, `isActive`, and the last read `version`.
+It returns the updated table with its new version in `data`. Duplicate codes
+within the branch and stale versions return 409. Table occupancy is derived
+from orders and is outside these configuration operations.
+
+### Selling catalog and table orders
+
+These endpoints use the authenticated user's business and branch scope.
+
+- `GET /api/v1/products/sellable` (GetSellableProducts) returns categories
+  in `data` with an embedded `products` list. Products and fixed combos
+  must be active, sellable, and priced in the selected branch's price scope.
+  Categories with zero matching items are omitted. `search` accepts a name
+  or exact barcode, and `categoryId` filters the categories.
+- `GET /api/v1/tables/operation` (GetOperationTables) returns active tables
+  ordered for the POS. Each row includes `isAvailable` and `currentOrder`.
+  An open order includes its active lines and total. A free table has
+  `currentOrder: null`.
+- `POST /api/v1/orders` (CreateOrder) accepts `tableId` and a nonempty
+  `items` list of `productId` and `quantity`. It creates an open dine-in
+  order and its lines together and returns 201 with the order in `data`.
+  The API freezes the effective price, optional barcode and combo composition.
+  An already occupied table returns 409. The line total is quantity times
+  unit price, rounded to two decimals for the initial table assignment flow.
+
+### Takeaway and packaging on orders
+
+Order responses, including `currentOrder` on operation tables, include
+`orderTypeId`, `productsSubtotal`, `packagingCharge`, `total`, and
+`categorySummary`. A category entry contains `categoryId`, `name`, and
+the summed `quantity` of active lines. The category ID and name are stored
+when the line is added. Each line includes `isTakeaway`.
+
+Create an order with `orderTypeId: 21` (default) and `tableId` for dine-in
+or `orderTypeId: 22` without a table for takeaway. Item requests can include
+`isTakeaway`. All lines in a takeaway order are marked automatically.
+
+- `PATCH /api/v1/orders/{orderId}/items/{itemId}` (EditOrderItem) accepts
+  `quantity` and/or `isTakeaway` and preserves the line's unit price and author.
+- `PATCH /api/v1/orders/{orderId}/takeaway` (SetOrderTakeaway) accepts
+  `{ "isTakeaway": true }` or false and applies it to all active lines.
+  A dine-in order keeps its table and type when all its lines are marked.
+- `DELETE /api/v1/orders/{orderId}` (CancelOrder) marks an open order as
+  canceled and releases its table. These operations return the full order.
+
+Packaging uses the current branch settings. If enabled and at least one unit
+is marked, the fee is charged once for `PER_ORDER`, or multiplied by the
+marked quantity for `PER_TAKEAWAY_UNIT`. Checkout uses the same calculation
+and stores the applied charge and rate in the sale.
+
+### Editing open orders
+
+- `POST /api/v1/orders/{orderId}/items` (AddOrderItem)
+  adds one line. The body has `productId`, `quantity`, and optional `notes`.
+  The line uses the effective price at the time it is added.
+- `DELETE /api/v1/orders/{orderId}/items/{itemId}`
+  (RemoveOrderItem) cancels an active line and excludes it from the order total.
+  The order stays open after removing its last line.
+- Both operations return the updated order with its incremented `version`
+  in `data`. The server handles version checks internally. A concurrent
+  write or an order that is no longer open returns 409.
+
+Creating an order and adding a line require `X-Device-DateTime` in ISO 8601
+with an offset or UTC designator, for example `2026-12-22T14:35:00-05:00`.
+An invalid or missing header returns 400. The server records the authenticated
+user's ID, name, and role and normalizes the device timestamp to UTC.
+Order responses, including `currentOrder.items` in `GetOperationTables`,
+return `addedBy.userId`, `addedBy.name`, `addedBy.roleName`, and `addedAt`.
+Existing lines can have null name, role, and device timestamp.
+
+### Payment for an order
+
+`POST /api/v1/orders/{orderId}/payments` (PayOrder) uses the authenticated
+user and the active business and branch scope. It accepts one payment:
+
+- Cash uses `{ "paymentMethodCode": "CASH", "amountReceived": 40000 }`.
+  Omitting the method selects cash.
+- Bank transfer uses `{ "paymentMethodCode": "BANK_TRANSFER" }`. The
+  cashier confirms receipt, and the received-cash and change fields are null.
+
+The backend resolves the open cash register session and takes the
+payment amount from the active stored order lines.
+
+The sale, its line snapshots, the approved payment, and the closure of
+the order are stored together. The sale and payment reference the same
+cash register session. The response is 201 with `orderId`, `saleId`,
+`paymentId`, `cashRegisterSessionId`, `paymentMethodCode`, `amountPaid`, `amountReceived`,
+`changeGiven`, and `currencyCode` in `data`. A closed order, a concurrent
+write, or a missing open session returns 409. Insufficient cash returns 422.
+
+### Business registration modes
+
+`POST /api/v1/businesses` accepts `inventoryMode` (0 Disabled, 1 Shared,
+2 PerBranch) and `priceMode` (0 Shared, 1 PerBranch). Both default to 0 when
+omitted. Registration and business details return both modes. The frontend
+keeps the modes read-only after registration.
+
+### Products
+
+All `/api/v1/products` endpoints require `X-Business-Id` to select the shared
+product catalog. A missing or invalid header returns 400. Creating or updating
+a product also requires `CATALOG_ACCESS`.
 
 `POST /api/v1/products` and `PUT /api/v1/products/{productId}` accept the
-product's current sale price in the `price` field. The price is expressed
-in the business currency.
+product's current sale price in the `price` field, in the business currency.
+In shared mode the price belongs to the business. In per-branch mode provide
+`X-Branch-Id` to set or read that branch's price. A missing branch price
+returns `null`. A catalog update without a branch leaves branch prices as-is.
+Sending a null price with a branch clears that branch's price.
 
-Sellable products require a category and a positive price with up to four
-decimal places. A category must belong to the authenticated business and
+Sellable products require a category and, in shared mode, a price. Prices
+must be positive with up to four decimal places. A category must belong to the business selected by the header and
 be active when first assigned to a product. A non-sellable product may
 omit both category and price. An active unit of measure is required.
 When `productTypeId` is omitted or null, POST uses Product (12) and PUT
@@ -338,24 +539,60 @@ provided. The list supports `search` by name and the `categoryId` and
 Results are ordered by name and then identifier.
 
 Use `GET /api/v1/products/by-barcode?barcode=00123` to find a product by
-its exact barcode in the authenticated business. The barcode is required
+its exact barcode in the business selected by the header. The barcode is required
 and accepts up to 100 characters. The endpoint returns 404 when the
 business has no matching product.
+
+### Inventory balances
+
+Product GET endpoints include the shared balance or accept `X-Branch-Id`
+to select a branch balance in per-branch mode. The balance provides
+`tracksInventory` and `inventoryQuantity`. A product without a balance
+record returns `false` and `null`. POST and PUT accept the same fields. A
+request that changes an existing product's tracking or balance requires
+`X-Branch-Id`. On creation, the branch is also required if tracking is enabled
+or a quantity is supplied. The first activation requires an initial quantity,
+which can be zero. To change only the catalog, omit both fields.
+
+`inventoryQuantity` is an absolute balance. Entering 15 when the current
+balance is 20 records an adjustment of -5. Sending `tracksInventory: false`
+with the branch disables tracking and keeps the balance and history.
+Omit the quantity when disabling tracking. An existing balance is reused
+when tracking is reenabled without a quantity.
+
+The following endpoints require both `X-Business-Id` and `X-Branch-Id`.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/v1/inventory` | Paginated product balances and tracking flags for the configured scope. |
+| `GET /api/v1/inventory/{productId}/movements` | Paginated history for the configured balance, with the originating `branchId`. |
+| `POST /api/v1/inventory/{productId}/movements` | Create a manual movement for a tracked product. Requires `CATALOG_ACCESS`. |
+
+Lists accept `page` and `pageSize`. Manual movements take `movementTypeId`,
+`quantity`, and optional `reason`. Use 29 for an inbound quantity to add,
+30 for an outbound quantity to subtract, or 31 for an adjustment to an
+absolute balance. Quantities use at most four decimal places, and manual
+movements must change the balance and leave it nonnegative. A concurrent
+change returns 409. The balance and movement are persisted together.
 
 ### Fixed combos
 
 `GET /api/v1/combos` lists combo products for the authenticated business
 in `data.items`. It supports `search`, `categoryId`, `isActive`, `page`,
-and `pageSize`. Use the detail endpoint to retrieve the components.
+and `pageSize`. Use the detail endpoint to retrieve the components. The same
+pricing rules apply to combos, including the optional `X-Branch-Id` header.
 
-Use `POST /api/v1/combos` with `name`, `categoryId`, `price`, optional
+Use `POST /api/v1/combos` with `name`, `price`, optional
 `description`, and a nonempty `components` list. Each component has a
 `productId` and a positive `quantity` with up to four decimal places.
-Component products must be distinct, belong to the authenticated business,
-and have a type other than Combo.
+Components must be distinct, belong to the authenticated business, and
+belong outside its reserved `COMBOS` category.
 
-The server creates the sellable Combo product and its components in one
-transaction. It uses the Unit typology and preserves the component order
+The server assigns the business's reserved `COMBOS` category automatically
+and returns `productTypeId: 12` (Product). Registration provisions the
+category. For an existing business the first combo creation provisions it
+when needed. The sellable product and its components are saved together.
+The server uses the Unit typology and preserves the component order
 from the request. The response is 201 with `data.product` and
 `data.components`, and a Location pointing to `GET /api/v1/combos/{comboId}`.
 The GET returns the same shape. Use `data.product.id` as the combo identifier.
@@ -370,26 +607,31 @@ is 200 with the updated combo.
 
 Business and branch contracts identify each record by its UUID.
 
-Initial registration sends the business details, `branch`, and
-`administrator` together to `POST /api/v1/businesses`. The endpoint creates
-all three in one transaction and returns 201 with `businessId`, `branchId`,
-and `administratorId` in `data`. The server sets the business country to
-`CO`, currency to `COP`, and both time zones to `America/Bogota`. The
-business and its first branch start active.
+Initial registration sends the business details, a nonempty `branches`
+array, and `administrator` to `POST /api/v1/businesses`. The endpoint creates
+the business, its branches and their initial tables, and the administrator
+in one transaction. If any branch fails validation, the entire registration
+is rolled back. The endpoint returns 201 with `businessId`, `branchId` (the first
+branch), `branchIds` in request order, and `administratorId` in `data`.
 
-The first branch and any additional branches start with dine-in, takeaway
-and delivery enabled. Packaging charges start disabled with per-takeaway-unit
-pricing selected. The packaging amount and default delivery fee start unset,
-and delivery fee overrides are enabled. The registration still accepts
-`branch.usesTables`, which is stored on the first branch.
+The server sets the business country to `CO`, currency to `COP`, and time zone
+to `America/Bogota`. The business and all its initial branches start active.
+Each initial branch inherits the business time zone and uses the default
+location of Yopal, Casanare.
+
+Branches start with dine-in, takeaway, and delivery enabled. Packaging
+charges start disabled with per-takeaway-unit pricing selected. The
+packaging amount and default delivery fee start unset, and delivery fee
+overrides are enabled. Each branch in the registration includes its own
+`usesTables` and `tableCount`.
 
 Send the complete set of editable fields for each PUT. Both operations
-require a JWT from the owning business.
+require a JWT with `SUPERADMIN_NEEDED` from the active owner of the business.
 
 | Endpoint | Editable fields |
 | --- | --- |
 | `PUT /api/v1/businesses/{businessId}` | `name`, `legalName`, `taxIdentification`, `countryCode`, `currencyCode`, `timeZone`, `logoPath`, `email`, `isActive` |
-| `PUT /api/v1/branches/{branchId}` | `name`, `address`, `phone`, `operationModeId`, `usesTables`, `inventoryEnabled`, `departmentId`, `municipalityId`, `timeZone`, `isActive` |
+| `PUT /api/v1/branches/{branchId}` | `name`, `address`, `phone`, `operationModeId`, `usesTables`, `departmentId`, `municipalityId`, `timeZone`, `isActive` |
 
 Null clears nullable fields. A null branch time zone inherits the business
 time zone, and a null operation mode uses the existing default, `CASH_REGISTER_ONLY`.
@@ -404,20 +646,22 @@ codes are returned as strings and retain their leading zeros.
 
 ### Branch POS settings
 
-Use `GET /api/v1/businesses/{businessId}/branches` to load the branches
-available to the authenticated business. The client can select the sole
-active branch automatically or show a selector when multiple active
-branches exist.
+Send `X-Business-Id` to branch endpoints. For `GET /api/v1/branches`, the
+owner receives all nondeleted branches of the selected business. For other
+users, `X-Branch-Id` is required and filters the list to an active branch
+within the selected business. Use `POST /api/v1/branches` to create a branch.
+For branch administration, `GET` and `PUT /api/v1/branches/{branchId}` identify
+the target record by its route ID. Creating or editing branches requires
+`SUPERADMIN_NEEDED`.
 
-`GET /api/v1/branches/{branchId}/pos-settings` (`GetPosSettings`)
-returns the settings for the selected branch. Send the complete settings
-and the version returned by GET to
-`PUT /api/v1/branches/{branchId}/pos-settings` (`UpdatePosSettings`).
-Both operations require an authenticated user and return 404 for a branch
-outside the authenticated business. A stale version returns 409.
+`GET /api/v1/pos-settings` (`GetPosSettings`) and
+`PUT /api/v1/pos-settings` (`UpdatePosSettings`) use `X-Business-Id` and
+`X-Branch-Id` to select an active branch. A nonexistent or inactive scope
+returns 404. PUT requires `SETTINGS_ACCESS` and the version returned by GET.
+A stale version returns 409.
 
 Both operations return 200 with the following settings in `data`.
-`branchId` is returned by the server and supplied in the PUT URL.
+`branchId` is returned by the server and supplied in the PUT header.
 
 ```json
 {
@@ -441,17 +685,19 @@ The PUT preserves the branch's contact, location, and other operational data.
 ### Business user administration
 
 These endpoints require a valid JWT with the `USERS_AND_ROLES_MANAGE`
-permission claim. The authenticated business scopes all operations.
+permission claim. `X-Business-Id` is required and `X-Branch-Id` filters
+the user records in that business. Creating an account requires both headers
+and stores the selected branch as the new user's assignment.
 
 | Method and path | Request | Success |
 | --- | --- | --- |
-| `GET /api/v1/users` | | 200 with active and inactive employees, including administrators |
+| `GET /api/v1/users` | Optional `X-Branch-Id` header | 200 with active and inactive employees, including administrators |
 | `POST /api/v1/users` | `username`, `password`, `firstName`, `lastName`, `email`, `roleId` | 201 with the created user |
 | `GET /api/v1/users/{userId}` | | 200 with the selected user |
 | `PUT /api/v1/users/{userId}` | `username`, `firstName`, `lastName`, `email`, `roleId` | 200 with `data: true` |
 | `PATCH /api/v1/users/{userId}/status` | `isActive` | 200 with `data: true` |
 
-All request fields shown are required. GET and POST return `id`, `username`,
+All request body fields shown are required. GET and POST return `id`, `branchId`, `username`,
 `firstName`, `lastName`, `email`, `roleId`, `roleCode`, `roleName`, and `isActive`.
 Only the active `SUPERADMIN` can create or promote an `ADMINISTRATOR`.
 Only the active `SUPERADMIN` can view other administrators in the user list
@@ -482,7 +728,8 @@ The count includes active and inactive users in the business and excludes
 logically deleted users.
 The PUT request replaces the full set of assignments. An empty list clears
 the assignments. An inaccessible role returns 404. Unknown or duplicate
-permissions and changes to `ADMINISTRATOR` or `SUPERADMIN` return 422. Concurrent
+permissions, attempts to delegate `SUPERADMIN_NEEDED`, and changes to
+`ADMINISTRATOR` or `SUPERADMIN` return 422. Concurrent
 edits can return 409.
 
 ## 13. Concurrency and Transactional Operations
