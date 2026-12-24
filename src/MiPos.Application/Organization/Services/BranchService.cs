@@ -14,7 +14,7 @@ namespace MiPos.Application.Organization.Services;
 public class BranchService(IMiPosDbContext dbContext) : IBranchService
 {
     public async Task<List<BranchResponse>> GetBranchesByBusinessIdAsync(
-        Guid businessId, Guid? branchId, CancellationToken cancellationToken)
+        Guid businessId, Guid? branchId, bool includeOpenCashRegisterSessions, CancellationToken cancellationToken)
     {
         await GetBusinessAsync(businessId, cancellationToken);
 
@@ -26,7 +26,41 @@ public class BranchService(IMiPosDbContext dbContext) : IBranchService
             .ThenBy(branch => branch.Id)
             .ToListAsync(cancellationToken);
 
-        return branches.ConvertAll(ToResponse);
+        var response = branches.ConvertAll(ToResponse);
+        if (!includeOpenCashRegisterSessions || response.Count == 0)
+        {
+            return response;
+        }
+
+        var activeBranchIds = branches.Where(branch => branch.IsActive && branch.Business.IsActive)
+            .Select(branch => branch.Id).ToArray();
+        var openSessions = await (
+            from register in dbContext.CashRegisters.AsNoTracking()
+            join session in dbContext.CashRegisterSessions.AsNoTracking()
+                on new { CashRegisterId = register.Id, register.BusinessId } equals new { session.CashRegisterId, session.BusinessId }
+            join responsible in dbContext.Users.AsNoTracking()
+                on new { Id = session.ResponsibleUserId, session.BusinessId } equals new { responsible.Id, responsible.BusinessId }
+            where register.BusinessId == businessId && activeBranchIds.Contains(register.BranchId) &&
+                register.Code == CashRegister.MainCode && register.IsActive && register.DeletedAt == null &&
+                session.Status == CashRegisterSession.OpenStatus
+            select new
+            {
+                register.BranchId,
+                Session = new OpenBranchCashRegisterSessionResponse
+                {
+                    Id = session.Id,
+                    OpenedAt = session.OpenedAt,
+                    ResponsibleUserId = responsible.Id,
+                    ResponsibleUserName = (responsible.FirstName + " " + (responsible.LastName ?? "")).Trim()
+                }
+            }).ToDictionaryAsync(item => item.BranchId, item => item.Session, cancellationToken);
+
+        foreach (var branch in response)
+        {
+            branch.OpenCashRegisterSession = openSessions.GetValueOrDefault(branch.Id);
+        }
+
+        return response;
     }
 
     public async Task<BranchResponse> GetBranchByIdAsync(Guid businessId, Guid branchId, CancellationToken cancellationToken)

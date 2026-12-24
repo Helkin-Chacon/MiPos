@@ -27,6 +27,7 @@
 // PRODUCT_TYPE: PRODUCT, SERVICE. ID 14 (COMBO) is reserved for historical data.
 // UNIT_OF_MEASURE: UNIT, KG, GR, LITER, ML, HOUR
 // ORDER_TYPE: DINE_IN, TAKEAWAY, DELIVERY
+// CASH_REGISTER_CLOSING_REASON: END_OF_SHIFT, OPERATOR_CHANGE, BUSINESS_CLOSING, OPERATIONAL_INCIDENT, OTHER
 // CASH_REGISTER_MOVEMENT_TYPE: MANUAL_INCOME, WITHDRAWAL, EXPENSE, POSITIVE_ADJUSTMENT, NEGATIVE_ADJUSTMENT
 // INVENTORY_MOVEMENT_TYPE: INBOUND, OUTBOUND, ADJUSTMENT, SALE, RETURN, TRANSFER
 // PRINTER_CONNECTION_TYPE: NETWORK, SYSTEM_QUEUE
@@ -580,6 +581,7 @@ Table cash_register_sessions {
   expected_closing_amount decimal(18,2)
   closing_summary_snapshot jsonb [note: 'Final sales and movement totals captured at closing']
   closing_difference decimal(18,2)
+  closing_reason_id integer [note: 'Required for new closings, nullable for open sessions and historical closings']
   notes varchar
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
@@ -849,6 +851,7 @@ Ref fk_cash_registers_branch_id: branches.(id, business_id) < cash_registers.(br
 Ref fk_devices_branch_id: branches.(id, business_id) < devices.(branch_id, business_id)
 Ref fk_devices_cash_register_id: cash_registers.(id, business_id) < devices.(cash_register_id, business_id)
 Ref fk_cash_register_sessions_cash_register_id: cash_registers.(id, business_id) < cash_register_sessions.(cash_register_id, business_id)
+Ref fk_cash_register_sessions_closing_reason_id: typologies.id < cash_register_sessions.closing_reason_id
 Ref fk_cash_register_sessions_source_device_id: devices.(id, business_id) < cash_register_sessions.(source_device_id, business_id)
 Ref fk_cash_register_sessions_opened_by_user_id: users.(id, business_id) < cash_register_sessions.(opened_by_user_id, business_id)
 Ref fk_cash_register_sessions_responsible_user_id: users.(id, business_id) < cash_register_sessions.(responsible_user_id, business_id)

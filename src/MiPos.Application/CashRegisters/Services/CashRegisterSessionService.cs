@@ -93,6 +93,19 @@ public class CashRegisterSessionService(IMiPosDbContext dbContext, IProfileServi
 
         await using var transaction = await dbContext.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
         var session = await GetOpenSessionForUpdateAsync(businessId, branchId, sessionId, cancellationToken);
+        var validReason = await dbContext.Typologies.AnyAsync(typology => typology.Id == request.ClosingReasonId &&
+            typology.GroupId == (int)TypologyGroup.CashRegisterClosingReason && typology.IsActive, cancellationToken);
+        if (!validReason)
+        {
+            throw new BusinessValidationException("Motivo de cierre inválido", "Selecciona un motivo de cierre activo.");
+        }
+
+        var notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
+        if (request.ClosingReasonId == (int)CashRegisterClosingReason.Other && notes is null)
+        {
+            throw new BusinessValidationException("Comentario requerido", "Describe el motivo del cierre cuando selecciones Otro.");
+        }
+
         var response = (await ReadSessionAsync(businessId,
             dbContext.CashRegisterSessions.Where(item => item.Id == session.Id), cancellationToken))!;
 
@@ -103,7 +116,8 @@ public class CashRegisterSessionService(IMiPosDbContext dbContext, IProfileServi
         session.CountedCash = request.CountedCash;
         session.ExpectedClosingAmount = response.Summary.ExpectedCash;
         session.ClosingDifference = request.CountedCash - response.Summary.ExpectedCash;
-        session.Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
+        session.ClosingReasonId = request.ClosingReasonId;
+        session.Notes = notes;
         session.ClosingSummarySnapshot = JsonSerializer.Serialize(response.Summary, JsonSerializerOptions.Web);
         session.UpdatedAt = now;
         session.Version++;
@@ -116,6 +130,7 @@ public class CashRegisterSessionService(IMiPosDbContext dbContext, IProfileServi
         response.ClosedAt = session.ClosedAt;
         response.CountedCash = session.CountedCash;
         response.ClosingDifference = session.ClosingDifference;
+        response.ClosingReasonId = session.ClosingReasonId;
         response.Notes = session.Notes;
         response.Version = session.Version;
         return response;

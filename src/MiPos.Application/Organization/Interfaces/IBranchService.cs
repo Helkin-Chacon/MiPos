@@ -8,7 +8,8 @@ public interface IBranchService
 {
     Task<Branch> FindBranchAsync(Guid businessId, Guid branchId, CancellationToken cancellationToken, bool allowInactive = false);
 
-    Task<List<BranchResponse>> GetBranchesByBusinessIdAsync(Guid businessId, Guid? branchId, CancellationToken cancellationToken);
+    Task<List<BranchResponse>> GetBranchesByBusinessIdAsync(Guid businessId, Guid? branchId,
+        bool includeOpenCashRegisterSessions, CancellationToken cancellationToken);
 
     Task<BranchResponse> GetBranchByIdAsync(Guid businessId, Guid branchId, CancellationToken cancellationToken);
 

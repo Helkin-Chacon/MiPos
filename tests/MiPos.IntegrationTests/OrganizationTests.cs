@@ -363,6 +363,15 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         Assert.Equal(CashRegisterSession.OpenStatus, session.Status);
         Assert.Equal(0m, session.OpeningAmount);
 
+        var branchesWithSession = await client.GetFromJsonAsync<ApiResponse<List<BranchResponse>>>("/api/v1/branches");
+        var listedSession = Assert.Single(branchesWithSession!.Data!, branch => branch.Id == registration.BranchId)
+            .OpenCashRegisterSession;
+        Assert.NotNull(listedSession);
+        Assert.Equal((session.Id, session.ResponsibleUserId, session.ResponsibleUserName),
+            (listedSession.Id, listedSession.ResponsibleUserId, listedSession.ResponsibleUserName));
+        Assert.Equal(session.OpenedAt.Ticks / 10, listedSession.OpenedAt.Ticks / 10);
+        Assert.Null(Assert.Single(branchesWithSession.Data!, branch => branch.Id == northId).OpenCashRegisterSession);
+
         using var stored = await client.GetAsync($"{path}/current");
         Assert.Equal(session.Id, (await ReadAsync<CashRegisterSessionResponse>(stored, HttpStatusCode.OK)).Id);
         using var duplicate = await client.PostAsJsonAsync(path, new { openingAmount = 10m });
@@ -391,23 +400,39 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
             summary.TransferSales, summary.ManualIncome, summary.ManualWithdrawals, summary.ExpectedCash));
 
         var closePath = $"{path}/{session.Id}/close";
-        using var closed = await client.PostAsJsonAsync(closePath, new { countedCash = 0m, notes = "  Faltante  " });
+        using var missingClosingReason = await client.PostAsJsonAsync(closePath, new { countedCash = 0m });
+        await ErrorHandlingTests.AssertApiError(missingClosingReason, 400);
+        using var wrongClosingReason = await client.PostAsJsonAsync(closePath,
+            new { countedCash = 0m, closingReasonId = (int)CashRegisterMovementType.ManualIncome });
+        await ErrorHandlingTests.AssertApiError(wrongClosingReason, 422);
+        using var missingClosingNotes = await client.PostAsJsonAsync(closePath,
+            new { countedCash = 0m, closingReasonId = (int)CashRegisterClosingReason.Other, notes = "  " });
+        await ErrorHandlingTests.AssertApiError(missingClosingNotes, 422);
+
+        using var closed = await client.PostAsJsonAsync(closePath,
+            new { countedCash = 0m, closingReasonId = (int)CashRegisterClosingReason.Other, notes = "  Faltante  " });
         var closing = await ReadAsync<CashRegisterSessionResponse>(closed, HttpStatusCode.OK);
         Assert.Equal(CashRegisterSession.ClosedStatus, closing.Status);
         Assert.Equal(registration.AdministratorId, closing.ClosedByUserId);
         Assert.NotNull(closing.ClosedAt);
         Assert.Equal(0m, closing.CountedCash);
         Assert.Equal(10000m, closing.ClosingDifference);
+        Assert.Equal((int)CashRegisterClosingReason.Other, closing.ClosingReasonId);
         Assert.Equal("Faltante", closing.Notes);
         Assert.Equal(-10000m, closing.Summary.ExpectedCash);
 
         var persistedClosing = await database.CashRegisterSessions.AsNoTracking().SingleAsync(item => item.Id == session.Id);
         Assert.Equal(-10000m, persistedClosing.ExpectedClosingAmount);
+        Assert.Equal((int)CashRegisterClosingReason.Other, persistedClosing.ClosingReasonId);
         using var snapshot = System.Text.Json.JsonDocument.Parse(persistedClosing.ClosingSummarySnapshot!);
         Assert.Equal(-10000m, snapshot.RootElement.GetProperty("expectedCash").GetDecimal());
         current = await client.GetFromJsonAsync<ApiResponse<CashRegisterSessionResponse>>($"{path}/current");
         Assert.Null(current!.Data);
-        using var repeatedClose = await client.PostAsJsonAsync(closePath, new { countedCash = 0m });
+        var branchesAfterClose = await client.GetFromJsonAsync<ApiResponse<List<BranchResponse>>>("/api/v1/branches");
+        Assert.Null(Assert.Single(branchesAfterClose!.Data!, branch => branch.Id == registration.BranchId)
+            .OpenCashRegisterSession);
+        using var repeatedClose = await client.PostAsJsonAsync(closePath,
+            new { countedCash = 0m, closingReasonId = (int)CashRegisterClosingReason.EndOfShift });
         await ErrorHandlingTests.AssertApiError(repeatedClose, 409);
         using var lateMovement = await client.PostAsJsonAsync(movementsPath,
             new { movementTypeId = (int)CashRegisterMovementType.ManualIncome, amount = 10000m, reason = "Cambio" });
@@ -433,6 +458,12 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         Assert.Equal(15000m, northSession.OpeningAmount);
         Assert.Equal(1, await database.CashRegisters.CountAsync(register => register.BranchId == northId));
         Assert.Equal(1, await database.CashRegisterSessions.CountAsync(item => item.CashRegisterId == northSession.CashRegisterId));
+
+        using var ordinaryClose = await client.PostAsJsonAsync($"{path}/{northSession.Id}/close",
+            new { countedCash = 15000m, closingReasonId = (int)CashRegisterClosingReason.EndOfShift });
+        var ordinaryClosing = await ReadAsync<CashRegisterSessionResponse>(ordinaryClose, HttpStatusCode.OK);
+        Assert.Equal((int)CashRegisterClosingReason.EndOfShift, ordinaryClosing.ClosingReasonId);
+        Assert.Null(ordinaryClosing.Notes);
     }
 
     private static async Task AssertTableManagementAsync(HttpClient client, Guid businessId, Guid branchId,

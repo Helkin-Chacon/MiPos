@@ -182,6 +182,10 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("closing_difference");
 
+                    b.Property<int?>("ClosingReasonId")
+                        .HasColumnType("integer")
+                        .HasColumnName("closing_reason_id");
+
                     b.Property<string>("ClosingSummarySnapshot")
                         .HasColumnType("jsonb")
                         .HasColumnName("closing_summary_snapshot");
@@ -2237,6 +2241,51 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             Name = "Comanda de cocina",
                             SortOrder = 2
+                        },
+                        new
+                        {
+                            Id = 39,
+                            Code = "END_OF_SHIFT",
+                            GroupId = 13,
+                            IsActive = true,
+                            Name = "Fin de turno",
+                            SortOrder = 1
+                        },
+                        new
+                        {
+                            Id = 40,
+                            Code = "OPERATOR_CHANGE",
+                            GroupId = 13,
+                            IsActive = true,
+                            Name = "Cambio de responsable",
+                            SortOrder = 2
+                        },
+                        new
+                        {
+                            Id = 41,
+                            Code = "BUSINESS_CLOSING",
+                            GroupId = 13,
+                            IsActive = true,
+                            Name = "Cierre del establecimiento",
+                            SortOrder = 3
+                        },
+                        new
+                        {
+                            Id = 42,
+                            Code = "OPERATIONAL_INCIDENT",
+                            GroupId = 13,
+                            IsActive = true,
+                            Name = "Incidencia operativa",
+                            SortOrder = 4
+                        },
+                        new
+                        {
+                            Id = 43,
+                            Code = "OTHER",
+                            GroupId = 13,
+                            IsActive = true,
+                            Name = "Otro",
+                            SortOrder = 5
                         });
                 });
 
@@ -2299,6 +2348,12 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("fk_cash_register_sessions_business_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Typologies.Typology", null)
+                        .WithMany()
+                        .HasForeignKey("ClosingReasonId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_cash_register_sessions_closing_reason_id");
 
                     b.HasOne("MiPos.Domain.Entities.CashRegisters.CashRegister", null)
                         .WithMany()

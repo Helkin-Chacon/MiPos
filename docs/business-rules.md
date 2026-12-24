@@ -143,6 +143,7 @@ Initial groups include:
 - UNIT_OF_MEASURE
 - ORDER_TYPE
 - CASH_REGISTER_MOVEMENT_TYPE
+- CASH_REGISTER_CLOSING_REASON
 - INVENTORY_MOVEMENT_TYPE
 - PRINTER_CONNECTION_TYPE
 - PRINT_DOCUMENT_TYPE
@@ -501,6 +502,10 @@ Sales payments must not be duplicated as manual
 cash register movements.
 
 ### Closing
+
+Every new closing records an active reason from `CASH_REGISTER_CLOSING_REASON`.
+The available reasons are end of shift, operator change, business closing,
+operational incident, and other. The other reason requires a comment.
 
 Closing a cash register session must provide:
 

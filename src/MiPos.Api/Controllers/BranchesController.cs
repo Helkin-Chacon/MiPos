@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiPos.Api.Operations;
 using MiPos.Api.Responses;
+using MiPos.Application.Common.Interfaces;
 using MiPos.Application.Identity.Interfaces;
 using MiPos.Application.Organization.Interfaces;
 using MiPos.Application.Organization.Requests;
@@ -14,7 +15,8 @@ namespace MiPos.Api.Controllers;
 [Authorize]
 [Route("api/v1/branches")]
 [OperationHeaders]
-public class BranchesController(IBranchService service, IUserService users, OperationContext operationContext) : ControllerBase
+public class BranchesController(IBranchService service, IUserService users, OperationContext operationContext,
+    IRequestContext requestContext) : ControllerBase
 {
     [HttpGet]
     [EndpointName("GetBranchesByBusinessId")]
@@ -25,7 +27,8 @@ public class BranchesController(IBranchService service, IUserService users, Oper
         var businessId = operationContext.RequireBusinessId();
         var isSuperAdmin = await users.IsSuperAdminAsync(cancellationToken);
         var branches = await service.GetBranchesByBusinessIdAsync(
-            businessId, isSuperAdmin ? null : operationContext.RequireBranchId(), cancellationToken);
+            businessId, isSuperAdmin ? null : operationContext.RequireBranchId(),
+            includeOpenCashRegisterSessions: isSuperAdmin && businessId == requestContext.BusinessId, cancellationToken);
         return Ok(new ApiResponse<List<BranchResponse>> { Data = branches });
     }
 

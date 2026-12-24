@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using MiPos.Domain.Entities.CashRegisters;
 using MiPos.Domain.Entities.Identity;
 using MiPos.Domain.Entities.Organization;
+using MiPos.Domain.Entities.Typologies;
 
 namespace MiPos.Infrastructure.Persistence.Configurations;
 
@@ -35,12 +36,15 @@ internal class CashRegisterSessionConfiguration : IEntityTypeConfiguration<CashR
         builder.Property(session => session.CountedCash).HasColumnName("declared_closing_amount").HasPrecision(18, 2);
         builder.Property(session => session.ExpectedClosingAmount).HasColumnName("expected_closing_amount").HasPrecision(18, 2);
         builder.Property(session => session.ClosingDifference).HasColumnName("closing_difference").HasPrecision(18, 2);
+        builder.Property(session => session.ClosingReasonId).HasColumnName("closing_reason_id");
         builder.Property(session => session.Notes).HasColumnName("notes").HasColumnType("varchar");
         builder.Property(session => session.ClosingSummarySnapshot).HasColumnName("closing_summary_snapshot").HasColumnType("jsonb");
         builder.Property(session => session.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");
         builder.Property(session => session.UpdatedAt).HasColumnName("updated_at").HasDefaultValueSql("now()");
         builder.Property(session => session.Version).HasColumnName("version").HasDefaultValue(1L).IsConcurrencyToken();
 
+        builder.HasOne<Typology>().WithMany().HasForeignKey(session => session.ClosingReasonId)
+            .OnDelete(DeleteBehavior.NoAction).HasConstraintName("fk_cash_register_sessions_closing_reason_id");
         builder.HasOne<Business>().WithMany().HasForeignKey(session => session.BusinessId)
             .OnDelete(DeleteBehavior.NoAction).HasConstraintName("fk_cash_register_sessions_business_id");
         builder.HasOne<CashRegister>().WithMany().HasForeignKey(session => new { session.CashRegisterId, session.BusinessId })

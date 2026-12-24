@@ -371,13 +371,33 @@ payments are outside this operation.
 
 ### Cash register closing
 
+For the superadmin listing their own business with `GET /api/v1/branches`,
+each branch includes `openCashRegisterSession`. It contains `id`, `openedAt`,
+`responsibleUserId`, and `responsibleUserName` when the active branch's main
+register has an open session. Otherwise it is null. To close from the list,
+send the session ID in the URL and that branch's ID in `X-Branch-Id`.
+Refreshing the list after closing clears the open-session entry.
+
 `POST /api/v1/cash-register-sessions/{sessionId}/close` (CloseCashRegisterSession)
-accepts a nonnegative `countedCash` amount and optional `notes`. The API
-recalculates and stores the closing summary and returns the closed session
-in `data`, including `closedByUserId`, `closedAt`, `countedCash`,
-`closingDifference` and `notes`. An already closed session returns 409.
-The current-session endpoint returns `data: null` after closing until
-a new shift opens.
+accepts a nonnegative `countedCash`, a required `closingReasonId`, and `notes`.
+Load active options from `GET /api/v1/typologies?groupId=13`.
+When the reason is `OTHER` (43), require a nonblank comment in `notes`.
+Notes are optional for the other reasons.
+
+```json
+{
+  "countedCash": 85000,
+  "closingReasonId": 43,
+  "notes": "Fue necesario cerrar antes de lo previsto."
+}
+```
+
+The API recalculates the closing summary and returns the closed session in
+`data`, including `closedByUserId`, `closedAt`, `countedCash`,
+`closingDifference`, `closingReasonId` and `notes`. An invalid or inactive
+reason or a missing comment for `OTHER` returns 422. An already closed
+session returns 409. The current-session endpoint returns `data: null`
+after closing until a new shift opens.
 
 ### Restaurant table management
 

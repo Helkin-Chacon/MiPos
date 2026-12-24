@@ -18,6 +18,7 @@ public class CashRegisterSession
     public DateTime? ClosedAt { get; set; }
     public decimal? CountedCash { get; set; }
     public decimal? ClosingDifference { get; set; }
+    public int? ClosingReasonId { get; set; }
     public string? Notes { get; set; }
     public decimal? ExpectedClosingAmount { get; set; }
     public string? ClosingSummarySnapshot { get; set; }
