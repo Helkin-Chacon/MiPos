@@ -10,4 +10,5 @@ public class CreateOrderItemRequest
     public decimal Quantity { get; set; }
 
     public string? Notes { get; set; }
+    public bool IsTakeaway { get; set; }
 }

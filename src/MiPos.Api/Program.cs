@@ -22,6 +22,8 @@ using MiPos.Application.Orders.Interfaces;
 using MiPos.Application.Orders.Services;
 using MiPos.Application.Organization.Interfaces;
 using MiPos.Application.Organization.Services;
+using MiPos.Application.Payments.Interfaces;
+using MiPos.Application.Payments.Services;
 using MiPos.Application.RestaurantTables.Interfaces;
 using MiPos.Application.RestaurantTables.Services;
 using MiPos.Application.Typologies.Interfaces;
@@ -115,6 +117,12 @@ builder.Services.AddOpenApi(options =>
                 operation.Parameters.Add(CreateScopeHeader(OperationContext.BranchHeader,
                     required: headers.Branch == BranchHeader.Required));
             }
+
+            if (headers.RequiresDeviceDateTime)
+            {
+                operation.Parameters.Add(CreateScopeHeader(OperationContext.DeviceDateTimeHeader,
+                    required: true, format: "date-time"));
+            }
         }
 
         return Task.CompletedTask;
@@ -129,6 +137,7 @@ builder.Services.AddScoped<ITypologyService, TypologyService>();
 builder.Services.AddScoped<IBusinessService, BusinessService>();
 builder.Services.AddScoped<IBranchService, BranchService>();
 builder.Services.AddScoped<IOrderService, OrderService>();
+builder.Services.AddScoped<IPaymentsService, PaymentsService>();
 builder.Services.AddScoped<ICashRegisterSessionService, CashRegisterSessionService>();
 builder.Services.AddScoped<ICategoryService, CategoryService>();
 builder.Services.AddScoped<IProductService, ProductService>();
@@ -197,12 +206,12 @@ app.MapControllers();
 
 app.Run();
 
-static OpenApiParameter CreateScopeHeader(string name, bool required) => new()
+static OpenApiParameter CreateScopeHeader(string name, bool required, string format = "uuid") => new()
 {
     Name = name,
     In = ParameterLocation.Header,
     Required = required,
-    Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" }
+    Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = format }
 };
 
 public partial class Program;

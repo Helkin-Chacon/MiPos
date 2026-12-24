@@ -30,6 +30,13 @@ internal class CashRegisterSessionConfiguration : IEntityTypeConfiguration<CashR
         builder.Property(session => session.Status).HasColumnName("status").HasColumnType("varchar");
         builder.Property(session => session.OpeningAmount).HasColumnName("opening_amount").HasPrecision(18, 2);
         builder.Property(session => session.OpenedAt).HasColumnName("opened_at");
+        builder.Property(session => session.ClosedByUserId).HasColumnName("closed_by_user_id");
+        builder.Property(session => session.ClosedAt).HasColumnName("closed_at");
+        builder.Property(session => session.CountedCash).HasColumnName("declared_closing_amount").HasPrecision(18, 2);
+        builder.Property(session => session.ExpectedClosingAmount).HasColumnName("expected_closing_amount").HasPrecision(18, 2);
+        builder.Property(session => session.ClosingDifference).HasColumnName("closing_difference").HasPrecision(18, 2);
+        builder.Property(session => session.Notes).HasColumnName("notes").HasColumnType("varchar");
+        builder.Property(session => session.ClosingSummarySnapshot).HasColumnName("closing_summary_snapshot").HasColumnType("jsonb");
         builder.Property(session => session.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");
         builder.Property(session => session.UpdatedAt).HasColumnName("updated_at").HasDefaultValueSql("now()");
         builder.Property(session => session.Version).HasColumnName("version").HasDefaultValue(1L).IsConcurrencyToken();
@@ -42,6 +49,9 @@ internal class CashRegisterSessionConfiguration : IEntityTypeConfiguration<CashR
         builder.HasOne<User>().WithMany().HasForeignKey(session => new { session.OpenedByUserId, session.BusinessId })
             .HasPrincipalKey(user => new { user.Id, user.BusinessId })
             .OnDelete(DeleteBehavior.NoAction).HasConstraintName("fk_cash_register_sessions_opened_by_user_id");
+        builder.HasOne<User>().WithMany().HasForeignKey(session => new { session.ClosedByUserId, session.BusinessId })
+            .HasPrincipalKey(user => new { user.Id, user.BusinessId })
+            .OnDelete(DeleteBehavior.NoAction).HasConstraintName("fk_cash_register_sessions_closed_by_user_id");
         builder.HasOne<User>().WithMany().HasForeignKey(session => new { session.ResponsibleUserId, session.BusinessId })
             .HasPrincipalKey(user => new { user.Id, user.BusinessId })
             .OnDelete(DeleteBehavior.NoAction).HasConstraintName("fk_cash_register_sessions_responsible_user_id");

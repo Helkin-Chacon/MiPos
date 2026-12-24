@@ -28,10 +28,12 @@ internal class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.Property(order => order.RestaurantTableId).HasColumnName("restaurant_table_id");
         builder.Property(order => order.OrderTypeId).HasColumnName("order_type_id");
         builder.Property(order => order.OpenedByUserId).HasColumnName("opened_by_user_id");
+        builder.Property(order => order.ClosedByUserId).HasColumnName("closed_by_user_id");
         builder.Property(order => order.Number).HasColumnName("number").UseIdentityByDefaultColumn();
         builder.Property(order => order.Status).HasColumnName("status").HasColumnType("varchar");
         builder.Property(order => order.CurrencyCode).HasColumnName("currency_code").HasColumnType("char(3)");
         builder.Property(order => order.OpenedAt).HasColumnName("opened_at");
+        builder.Property(order => order.ClosedAt).HasColumnName("closed_at");
         builder.Property(order => order.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");
         builder.Property(order => order.UpdatedAt).HasColumnName("updated_at").HasDefaultValueSql("now()");
         builder.Property(order => order.Version).HasColumnName("version").HasDefaultValue(1L).IsConcurrencyToken();
@@ -46,6 +48,9 @@ internal class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.HasOne<User>().WithMany().HasForeignKey(order => new { order.OpenedByUserId, order.BusinessId })
             .HasPrincipalKey(user => new { user.Id, user.BusinessId })
             .OnDelete(DeleteBehavior.NoAction).HasConstraintName("fk_orders_opened_by_user_id");
+        builder.HasOne<User>().WithMany().HasForeignKey(order => new { order.ClosedByUserId, order.BusinessId })
+            .HasPrincipalKey(user => new { user.Id, user.BusinessId })
+            .OnDelete(DeleteBehavior.NoAction).HasConstraintName("fk_orders_closed_by_user_id");
         builder.HasOne<Typology>().WithMany().HasForeignKey(order => order.OrderTypeId)
             .OnDelete(DeleteBehavior.NoAction).HasConstraintName("fk_orders_order_type_id");
     }

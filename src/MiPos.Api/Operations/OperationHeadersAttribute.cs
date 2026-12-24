@@ -8,7 +8,8 @@ public enum BranchHeader
 }
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
-public class OperationHeadersAttribute(BranchHeader branch = BranchHeader.Omitted) : Attribute
+public class OperationHeadersAttribute(BranchHeader branch = BranchHeader.Omitted, bool requiresDeviceDateTime = false) : Attribute
 {
     public BranchHeader Branch { get; } = branch;
+    public bool RequiresDeviceDateTime { get; } = requiresDeviceDateTime;
 }

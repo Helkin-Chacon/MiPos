@@ -169,11 +169,42 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("cash_register_id");
 
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<Guid?>("ClosedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by_user_id");
+
+                    b.Property<decimal?>("ClosingDifference")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("closing_difference");
+
+                    b.Property<string>("ClosingSummarySnapshot")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("closing_summary_snapshot");
+
+                    b.Property<decimal?>("CountedCash")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("declared_closing_amount");
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<decimal?>("ExpectedClosingAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("expected_closing_amount");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("varchar")
+                        .HasColumnName("notes");
 
                     b.Property<DateTime>("OpenedAt")
                         .HasColumnType("timestamp with time zone")
@@ -925,6 +956,14 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("business_id");
 
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<Guid?>("ClosedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by_user_id");
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -979,8 +1018,6 @@ namespace MiPos.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasAlternateKey("Id", "BusinessId", "BranchId");
-
                     b.HasIndex("BusinessId", "BranchId", "Number")
                         .IsUnique();
 
@@ -998,6 +1035,18 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTime?>("AddedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("added_at");
+
+                    b.Property<string>("AddedByName")
+                        .HasColumnType("varchar")
+                        .HasColumnName("added_by_name");
+
+                    b.Property<string>("AddedByRoleName")
+                        .HasColumnType("varchar")
+                        .HasColumnName("added_by_role_name");
+
                     b.Property<string>("Barcode")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -1006,6 +1055,14 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("BusinessId")
                         .HasColumnType("uuid")
                         .HasColumnName("business_id");
+
+                    b.Property<Guid?>("CategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("category_id");
+
+                    b.Property<string>("CategoryName")
+                        .HasColumnType("varchar")
+                        .HasColumnName("category_name");
 
                     b.Property<string>("ComboComponentsSnapshot")
                         .HasColumnType("jsonb")
@@ -1016,6 +1073,12 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<bool>("IsTakeaway")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_takeaway");
 
                     b.Property<string>("ItemName")
                         .IsRequired()
@@ -1086,10 +1149,9 @@ namespace MiPos.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasAlternateKey("Id", "BusinessId");
-
                     b.HasIndex("BusinessId", "OrderId", "LineNumber")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasDatabaseName("IX_order_items_business_id_order_id_line_number");
 
                     b.ToTable("order_items", (string)null);
                 });
@@ -1316,6 +1378,211 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                     b.ToTable("businesses", (string)null);
                 });
 
+            modelBuilder.Entity("MiPos.Domain.Entities.Payments.BusinessPaymentMethod", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<Guid>("PaymentMethodId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_method_id");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BusinessId", "PaymentMethodId")
+                        .IsUnique();
+
+                    b.ToTable("business_payment_methods", (string)null);
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.Payments.Payment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("AffectsCashRegisterSnapshot")
+                        .HasColumnType("boolean")
+                        .HasColumnName("affects_cash_register_snapshot");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<decimal?>("AmountTendered")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount_tendered");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<Guid>("BusinessPaymentMethodId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_payment_method_id");
+
+                    b.Property<Guid>("CashRegisterSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cash_register_session_id");
+
+                    b.Property<decimal?>("ChangeGiven")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("change_given");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasColumnType("char(3)")
+                        .HasColumnName("currency_code");
+
+                    b.Property<DateTime>("OperationAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("operation_at");
+
+                    b.Property<string>("PaymentMethodCodeSnapshot")
+                        .IsRequired()
+                        .HasColumnType("varchar")
+                        .HasColumnName("payment_method_code_snapshot");
+
+                    b.Property<string>("PaymentMethodNameSnapshot")
+                        .IsRequired()
+                        .HasColumnType("varchar")
+                        .HasColumnName("payment_method_name_snapshot");
+
+                    b.Property<Guid>("SaleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sale_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("varchar")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("varchar")
+                        .HasColumnName("type");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<long>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "BusinessId");
+
+                    b.HasIndex("BusinessId", "CashRegisterSessionId");
+
+                    b.ToTable("payments", (string)null);
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.Payments.PaymentMethod", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("AffectsCashRegister")
+                        .HasColumnType("boolean")
+                        .HasColumnName("affects_cash_register");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("varchar")
+                        .HasColumnName("code");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("varchar")
+                        .HasColumnName("name");
+
+                    b.Property<bool>("RequiresReference")
+                        .HasColumnType("boolean")
+                        .HasColumnName("requires_reference");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("payment_methods", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("73b716bf-2be6-4d69-a121-d614e4286380"),
+                            AffectsCashRegister = true,
+                            Code = "CASH",
+                            IsActive = true,
+                            Name = "Efectivo",
+                            RequiresReference = false
+                        },
+                        new
+                        {
+                            Id = new Guid("c4b17efa-4372-4e8a-b04a-33060834f3e1"),
+                            AffectsCashRegister = false,
+                            Code = "BANK_TRANSFER",
+                            IsActive = true,
+                            Name = "Transferencia bancaria",
+                            RequiresReference = false
+                        });
+                });
+
             modelBuilder.Entity("MiPos.Domain.Entities.RestaurantTables.RestaurantTable", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1381,6 +1648,202 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_restaurant_tables_business_id_branch_id_code");
 
                     b.ToTable("restaurant_tables", (string)null);
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.Sales.Sale", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<Guid>("CashRegisterSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cash_register_session_id");
+
+                    b.Property<string>("ChargesSnapshot")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("charges_snapshot");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasColumnType("char(3)")
+                        .HasColumnName("currency_code");
+
+                    b.Property<long>("Number")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("number");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Number"));
+
+                    b.Property<DateTime>("OperationAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("operation_at");
+
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<string>("PaymentTerms")
+                        .IsRequired()
+                        .HasColumnType("varchar")
+                        .HasColumnName("payment_terms");
+
+                    b.Property<string>("Series")
+                        .IsRequired()
+                        .HasColumnType("varchar")
+                        .HasColumnName("series");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("varchar")
+                        .HasColumnName("status");
+
+                    b.Property<decimal>("Subtotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("subtotal");
+
+                    b.Property<decimal>("Total")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("total");
+
+                    b.Property<decimal>("TotalCharges")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("total_charges");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("varchar")
+                        .HasColumnName("type");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<long>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BusinessId", "CashRegisterSessionId");
+
+                    b.HasIndex("BusinessId", "OrderId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_sales_business_order");
+
+                    b.HasIndex("BusinessId", "Series", "Number")
+                        .IsUnique();
+
+                    b.ToTable("sales", (string)null);
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.Sales.SaleItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Barcode")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("barcode");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<string>("ComboComponentsSnapshot")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("combo_components_snapshot");
+
+                    b.Property<bool>("IsTakeaway")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_takeaway");
+
+                    b.Property<string>("ItemName")
+                        .IsRequired()
+                        .HasColumnType("varchar")
+                        .HasColumnName("item_name");
+
+                    b.Property<int>("LineNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_number");
+
+                    b.Property<decimal>("LineSubtotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("line_subtotal");
+
+                    b.Property<decimal>("LineTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("line_total");
+
+                    b.Property<Guid?>("OrderItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_item_id");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("quantity");
+
+                    b.Property<Guid>("SaleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sale_id");
+
+                    b.Property<string>("UnitOfMeasureCode")
+                        .IsRequired()
+                        .HasColumnType("varchar")
+                        .HasColumnName("unit_of_measure_code");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("unit_price");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "BusinessId");
+
+                    b.HasIndex("BusinessId", "SaleId", "LineNumber")
+                        .IsUnique();
+
+                    b.ToTable("sale_items", (string)null);
                 });
 
             modelBuilder.Entity("MiPos.Domain.Entities.Typologies.Typology", b =>
@@ -1847,6 +2310,13 @@ namespace MiPos.Infrastructure.Persistence.Migrations
 
                     b.HasOne("MiPos.Domain.Entities.Identity.User", null)
                         .WithMany()
+                        .HasForeignKey("ClosedByUserId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_cash_register_sessions_closed_by_user_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Identity.User", null)
+                        .WithMany()
                         .HasForeignKey("OpenedByUserId", "BusinessId")
                         .HasPrincipalKey("Id", "BusinessId")
                         .OnDelete(DeleteBehavior.NoAction)
@@ -2091,6 +2561,13 @@ namespace MiPos.Infrastructure.Persistence.Migrations
 
                     b.HasOne("MiPos.Domain.Entities.Identity.User", null)
                         .WithMany()
+                        .HasForeignKey("ClosedByUserId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_orders_closed_by_user_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Identity.User", null)
+                        .WithMany()
                         .HasForeignKey("OpenedByUserId", "BusinessId")
                         .HasPrincipalKey("Id", "BusinessId")
                         .OnDelete(DeleteBehavior.NoAction)
@@ -2163,6 +2640,58 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                     b.Navigation("Business");
                 });
 
+            modelBuilder.Entity("MiPos.Domain.Entities.Payments.BusinessPaymentMethod", b =>
+                {
+                    b.HasOne("MiPos.Domain.Entities.Organization.Business", null)
+                        .WithMany()
+                        .HasForeignKey("BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_business_payment_methods_business_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Payments.PaymentMethod", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentMethodId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_business_payment_methods_payment_method_id");
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.Payments.Payment", b =>
+                {
+                    b.HasOne("MiPos.Domain.Entities.Payments.BusinessPaymentMethod", null)
+                        .WithMany()
+                        .HasForeignKey("BusinessPaymentMethodId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_payments_business_payment_method_id");
+
+                    b.HasOne("MiPos.Domain.Entities.CashRegisters.CashRegisterSession", null)
+                        .WithMany()
+                        .HasForeignKey("CashRegisterSessionId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_payments_cash_register_session_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Sales.Sale", null)
+                        .WithMany()
+                        .HasForeignKey("SaleId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_payments_sale_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_payments_user_id");
+                });
+
             modelBuilder.Entity("MiPos.Domain.Entities.RestaurantTables.RestaurantTable", b =>
                 {
                     b.HasOne("MiPos.Domain.Entities.Organization.Business", null)
@@ -2181,6 +2710,66 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_restaurant_tables_branch_id");
                 });
 
+            modelBuilder.Entity("MiPos.Domain.Entities.Sales.Sale", b =>
+                {
+                    b.HasOne("MiPos.Domain.Entities.Organization.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_sales_branch_id");
+
+                    b.HasOne("MiPos.Domain.Entities.CashRegisters.CashRegisterSession", null)
+                        .WithMany()
+                        .HasForeignKey("CashRegisterSessionId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_sales_cash_register_session_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_sales_user_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Orders.Order", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId", "BusinessId", "BranchId")
+                        .HasPrincipalKey("Id", "BusinessId", "BranchId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_sales_order_id");
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.Sales.SaleItem", b =>
+                {
+                    b.HasOne("MiPos.Domain.Entities.Orders.OrderItem", null)
+                        .WithMany()
+                        .HasForeignKey("OrderItemId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_sale_items_order_item_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Catalog.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_sale_items_product_id");
+
+                    b.HasOne("MiPos.Domain.Entities.Sales.Sale", null)
+                        .WithMany("Items")
+                        .HasForeignKey("SaleId", "BusinessId")
+                        .HasPrincipalKey("Id", "BusinessId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_sale_items_sale_id");
+                });
+
             modelBuilder.Entity("MiPos.Domain.Entities.Typologies.Typology", b =>
                 {
                     b.HasOne("MiPos.Domain.Entities.Typologies.Typology", null)
@@ -2191,6 +2780,11 @@ namespace MiPos.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("MiPos.Domain.Entities.Orders.Order", b =>
+                {
+                    b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("MiPos.Domain.Entities.Sales.Sale", b =>
                 {
                     b.Navigation("Items");
                 });

@@ -34,6 +34,16 @@ public class CashRegisterSessionsController(ICashRegisterSessionService sessions
         return CreatedAtAction(nameof(GetCurrentCashRegisterSession), new ApiResponse<CashRegisterSessionResponse> { Data = session });
     }
 
+    [HttpPost("{sessionId:guid}/close")]
+    [EndpointName("CloseCashRegisterSession")]
+    public async Task<ActionResult<ApiResponse<CashRegisterSessionResponse>>> CloseCashRegisterSession(
+        Guid sessionId, CloseCashRegisterSessionRequest request, CancellationToken cancellationToken)
+    {
+        var session = await sessions.CloseCashRegisterSessionAsync(operationContext.RequireBusinessId(),
+            operationContext.RequireBranchId(), sessionId, request, cancellationToken);
+        return Ok(new ApiResponse<CashRegisterSessionResponse> { Data = session });
+    }
+
     [HttpGet("{sessionId:guid}/movements")]
     [EndpointName("GetCashRegisterMovements")]
     public async Task<ActionResult<ApiResponse<List<CashRegisterMovementResponse>>>> GetCashRegisterMovements(

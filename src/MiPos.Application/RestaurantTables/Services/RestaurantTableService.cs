@@ -44,7 +44,7 @@ public class RestaurantTableService(IMiPosDbContext dbContext, IProfileService p
         var openOrders = await dbContext.Orders.AsNoTracking().Include(order => order.Items)
             .Where(order => order.BusinessId == businessId && order.BranchId == branchId && order.Status == Order.OpenStatus &&
                 order.RestaurantTableId.HasValue && tableIds.Contains(order.RestaurantTableId.Value))
-            .ToDictionaryAsync(order => order.RestaurantTableId!.Value, OrderResponseMapper.ToResponse, cancellationToken);
+            .ToDictionaryAsync(order => order.RestaurantTableId!.Value, order => OrderResponseMapper.ToResponse(order, branch), cancellationToken);
 
         foreach (var table in tables)
         {

@@ -338,6 +338,11 @@ Each new branch receives a main cash register. Both operations require
 
 - `GET /api/v1/cash-register-sessions/current` (GetCurrentCashRegisterSession)
   returns the current session in `data`, or `data: null` if the branch has no open session.
+  A session includes `summary` with `totalSold`, `cashSales`, `transferSales`,
+  `manualIncome`, `manualWithdrawals`, and `expectedCash`. Sales totals use
+  confirmed sales. Payment totals use approved cash or bank transfer payments
+  net of reversals. Expected cash is the opening amount plus net cash payments
+  and manual income, minus manual withdrawals.
 - `POST /api/v1/cash-register-sessions` (OpenCashRegisterSession) accepts only
   `openingAmount`. The amount is nonnegative and admits up to two decimal places.
   The authenticated user is both the opener and responsible user. If the
@@ -363,6 +368,16 @@ Use the same business and branch scope as cash register opening.
 
 This flow records manual cash movements. The available cash balance and sales
 payments are outside this operation.
+
+### Cash register closing
+
+`POST /api/v1/cash-register-sessions/{sessionId}/close` (CloseCashRegisterSession)
+accepts a nonnegative `countedCash` amount and optional `notes`. The API
+recalculates and stores the closing summary and returns the closed session
+in `data`, including `closedByUserId`, `closedAt`, `countedCash`,
+`closingDifference` and `notes`. An already closed session returns 409.
+The current-session endpoint returns `data: null` after closing until
+a new shift opens.
 
 ### Restaurant table management
 
@@ -402,6 +417,71 @@ These endpoints use the authenticated user's business and branch scope.
   The API freezes the effective price, optional barcode and combo composition.
   An already occupied table returns 409. The line total is quantity times
   unit price, rounded to two decimals for the initial table assignment flow.
+
+### Takeaway and packaging on orders
+
+Order responses, including `currentOrder` on operation tables, include
+`orderTypeId`, `productsSubtotal`, `packagingCharge`, `total`, and
+`categorySummary`. A category entry contains `categoryId`, `name`, and
+the summed `quantity` of active lines. The category ID and name are stored
+when the line is added. Each line includes `isTakeaway`.
+
+Create an order with `orderTypeId: 21` (default) and `tableId` for dine-in
+or `orderTypeId: 22` without a table for takeaway. Item requests can include
+`isTakeaway`. All lines in a takeaway order are marked automatically.
+
+- `PATCH /api/v1/orders/{orderId}/items/{itemId}` (EditOrderItem) accepts
+  `quantity` and/or `isTakeaway` and preserves the line's unit price and author.
+- `PATCH /api/v1/orders/{orderId}/takeaway` (SetOrderTakeaway) accepts
+  `{ "isTakeaway": true }` or false and applies it to all active lines.
+  A dine-in order keeps its table and type when all its lines are marked.
+- `DELETE /api/v1/orders/{orderId}` (CancelOrder) marks an open order as
+  canceled and releases its table. These operations return the full order.
+
+Packaging uses the current branch settings. If enabled and at least one unit
+is marked, the fee is charged once for `PER_ORDER`, or multiplied by the
+marked quantity for `PER_TAKEAWAY_UNIT`. Checkout uses the same calculation
+and stores the applied charge and rate in the sale.
+
+### Editing open orders
+
+- `POST /api/v1/orders/{orderId}/items` (AddOrderItem)
+  adds one line. The body has `productId`, `quantity`, and optional `notes`.
+  The line uses the effective price at the time it is added.
+- `DELETE /api/v1/orders/{orderId}/items/{itemId}`
+  (RemoveOrderItem) cancels an active line and excludes it from the order total.
+  The order stays open after removing its last line.
+- Both operations return the updated order with its incremented `version`
+  in `data`. The server handles version checks internally. A concurrent
+  write or an order that is no longer open returns 409.
+
+Creating an order and adding a line require `X-Device-DateTime` in ISO 8601
+with an offset or UTC designator, for example `2026-12-22T14:35:00-05:00`.
+An invalid or missing header returns 400. The server records the authenticated
+user's ID, name, and role and normalizes the device timestamp to UTC.
+Order responses, including `currentOrder.items` in `GetOperationTables`,
+return `addedBy.userId`, `addedBy.name`, `addedBy.roleName`, and `addedAt`.
+Existing lines can have null name, role, and device timestamp.
+
+### Payment for an order
+
+`POST /api/v1/orders/{orderId}/payments` (PayOrder) uses the authenticated
+user and the active business and branch scope. It accepts one payment:
+
+- Cash uses `{ "paymentMethodCode": "CASH", "amountReceived": 40000 }`.
+  Omitting the method selects cash.
+- Bank transfer uses `{ "paymentMethodCode": "BANK_TRANSFER" }`. The
+  cashier confirms receipt, and the received-cash and change fields are null.
+
+The backend resolves the open cash register session and takes the
+payment amount from the active stored order lines.
+
+The sale, its line snapshots, the approved payment, and the closure of
+the order are stored together. The sale and payment reference the same
+cash register session. The response is 201 with `orderId`, `saleId`,
+`paymentId`, `cashRegisterSessionId`, `paymentMethodCode`, `amountPaid`, `amountReceived`,
+`changeGiven`, and `currencyCode` in `data`. A closed order, a concurrent
+write, or a missing open session returns 409. Insufficient cash returns 422.
 
 ### Business registration modes
 

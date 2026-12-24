@@ -385,6 +385,34 @@ public sealed class OrganizationTests(MiPosApiFactory factory)
         var movements = await ReadAsync<List<CashRegisterMovementResponse>>(listed, HttpStatusCode.OK);
         Assert.Equal(new[] { incoming.Id, outgoing.Id }, movements.Select(movement => movement.Id));
 
+        using var withSummary = await client.GetAsync($"{path}/current");
+        var summary = (await ReadAsync<CashRegisterSessionResponse>(withSummary, HttpStatusCode.OK)).Summary;
+        Assert.Equal((0m, 0m, 0m, 10000m, 20000m, -10000m), (summary.TotalSold, summary.CashSales,
+            summary.TransferSales, summary.ManualIncome, summary.ManualWithdrawals, summary.ExpectedCash));
+
+        var closePath = $"{path}/{session.Id}/close";
+        using var closed = await client.PostAsJsonAsync(closePath, new { countedCash = 0m, notes = "  Faltante  " });
+        var closing = await ReadAsync<CashRegisterSessionResponse>(closed, HttpStatusCode.OK);
+        Assert.Equal(CashRegisterSession.ClosedStatus, closing.Status);
+        Assert.Equal(registration.AdministratorId, closing.ClosedByUserId);
+        Assert.NotNull(closing.ClosedAt);
+        Assert.Equal(0m, closing.CountedCash);
+        Assert.Equal(10000m, closing.ClosingDifference);
+        Assert.Equal("Faltante", closing.Notes);
+        Assert.Equal(-10000m, closing.Summary.ExpectedCash);
+
+        var persistedClosing = await database.CashRegisterSessions.AsNoTracking().SingleAsync(item => item.Id == session.Id);
+        Assert.Equal(-10000m, persistedClosing.ExpectedClosingAmount);
+        using var snapshot = System.Text.Json.JsonDocument.Parse(persistedClosing.ClosingSummarySnapshot!);
+        Assert.Equal(-10000m, snapshot.RootElement.GetProperty("expectedCash").GetDecimal());
+        current = await client.GetFromJsonAsync<ApiResponse<CashRegisterSessionResponse>>($"{path}/current");
+        Assert.Null(current!.Data);
+        using var repeatedClose = await client.PostAsJsonAsync(closePath, new { countedCash = 0m });
+        await ErrorHandlingTests.AssertApiError(repeatedClose, 409);
+        using var lateMovement = await client.PostAsJsonAsync(movementsPath,
+            new { movementTypeId = (int)CashRegisterMovementType.ManualIncome, amount = 10000m, reason = "Cambio" });
+        await ErrorHandlingTests.AssertApiError(lateMovement, 409);
+
         await database.CashRegisters.Where(register => register.BranchId == northId).ExecuteDeleteAsync();
         MiPosApiFactory.SetScopeHeader(client, "X-Branch-Id", northId);
         using var foreignMovements = await client.GetAsync(movementsPath);

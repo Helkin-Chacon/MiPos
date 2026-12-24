@@ -12,6 +12,7 @@ using MiPos.Application.Organization.Responses;
 using MiPos.Domain.Constants.Catalog;
 using MiPos.Domain.Entities.Identity;
 using MiPos.Domain.Entities.Organization;
+using MiPos.Domain.Entities.Payments;
 using MiPos.Domain.Enums.Typologies;
 
 namespace MiPos.Application.Organization.Services;
@@ -56,6 +57,18 @@ public class BusinessService(IMiPosDbContext dbContext,
         };
 
         dbContext.Businesses.Add(business);
+        foreach (var paymentMethodId in new[] { PaymentMethod.CashId, PaymentMethod.BankTransferId })
+        {
+            dbContext.BusinessPaymentMethods.Add(new BusinessPaymentMethod
+            {
+                Id = Guid.NewGuid(),
+                BusinessId = business.Id,
+                PaymentMethodId = paymentMethodId,
+                CreatedAt = now,
+                UpdatedAt = now
+            });
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
 
         var typologies = dbContext.Typologies.AsNoTracking();

@@ -383,7 +383,12 @@ Table order_items {
   business_id uuid [not null]
   order_id uuid [not null]
   product_id uuid [not null]
+  category_id uuid [note: 'Category at the time the line was added']
+  category_name varchar [note: 'Historical category name']
   user_id uuid [not null]
+  added_by_name varchar
+  added_by_role_name varchar
+  added_at timestamptz [note: 'Device time normalized to UTC; null for existing lines without a recorded device time']
   line_number integer [not null]
   barcode varchar(100) [note: 'Optional snapshot of the product barcode']
   item_name varchar [not null]
@@ -444,7 +449,7 @@ Table sales {
   cash_register_session_id uuid [note: 'Optional for channels that do not operate through a cash register']
   user_id uuid [not null]
   customer_id uuid [note: 'Null means an anonymous final consumer']
-  source_device_id uuid [not null]
+  source_device_id uuid [note: 'Optional in the initial POS checkout']
   original_sale_id uuid [note: 'Original sale for a return or corrective document']
   type varchar [not null, note: 'SALE or RETURN']
   series varchar [not null]
@@ -482,7 +487,7 @@ Table sale_items {
   is_takeaway boolean [not null, default: false]
   combo_components_snapshot jsonb [note: 'Historical composition: product, name and quantity']
   line_number integer [not null]
-  item_code varchar [not null, note: 'Historical copy of the sold item code']
+  barcode varchar(100) [note: 'Optional snapshot of the order line barcode']
   item_name varchar [not null, note: 'Historical copy of the sold item name']
   unit_of_measure_code varchar [not null]
   tax_code varchar
@@ -533,8 +538,8 @@ Table payments {
   sale_id uuid [not null]
   business_payment_method_id uuid [not null]
   user_id uuid [not null]
-  cash_register_session_id uuid [note: 'Required by the API when the method affects the cash register']
-  source_device_id uuid [not null]
+  cash_register_session_id uuid [note: 'Required for POS checkout regardless of payment method']
+  source_device_id uuid [note: 'Optional in the initial POS checkout']
   original_payment_id uuid [note: 'Payment reversed by this record without editing the original']
   type varchar [not null, note: 'CHARGE or REVERSAL']
   status varchar [not null, note: 'PENDING, APPROVED or REJECTED; a reversal is another approved record']
@@ -573,6 +578,7 @@ Table cash_register_sessions {
   opening_amount decimal(18,2) [not null, note: 'Nonnegative opening amount']
   declared_closing_amount decimal(18,2)
   expected_closing_amount decimal(18,2)
+  closing_summary_snapshot jsonb [note: 'Final sales and movement totals captured at closing']
   closing_difference decimal(18,2)
   notes varchar
   created_at timestamptz [not null, default: `now()`]

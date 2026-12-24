@@ -1,3 +1,5 @@
+using System.Data;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using MiPos.Application.CashRegisters.Interfaces;
 using MiPos.Application.CashRegisters.Requests;
@@ -8,6 +10,8 @@ using MiPos.Application.Identity.Interfaces;
 using MiPos.Application.Identity.Responses;
 using MiPos.Application.Organization.Interfaces;
 using MiPos.Domain.Entities.CashRegisters;
+using MiPos.Domain.Entities.Payments;
+using MiPos.Domain.Entities.Sales;
 using MiPos.Domain.Enums.Typologies;
 
 namespace MiPos.Application.CashRegisters.Services;
@@ -19,7 +23,15 @@ public class CashRegisterSessionService(IMiPosDbContext dbContext, IProfileServi
         CancellationToken cancellationToken)
     {
         await GetOperatorAsync(businessId, branchId, cancellationToken);
-        return await ReadCurrentSessionAsync(businessId, branchId, cancellationToken);
+        return await ReadSessionAsync(businessId, CurrentSession(businessId, branchId), cancellationToken);
+    }
+
+    public async Task<Guid?> GetCurrentCashRegisterSessionIdAsync(Guid businessId, Guid branchId,
+        CancellationToken cancellationToken)
+    {
+        await GetOperatorAsync(businessId, branchId, cancellationToken);
+        return await CurrentSession(businessId, branchId)
+            .Select(session => (Guid?)session.Id).SingleOrDefaultAsync(cancellationToken);
     }
 
     public async Task<CashRegisterSessionResponse> OpenCashRegisterSessionAsync(Guid businessId, Guid branchId,
@@ -70,6 +82,65 @@ public class CashRegisterSessionService(IMiPosDbContext dbContext, IProfileServi
         return ToResponse(session, register, profile.FirstName, profile.LastName);
     }
 
+    public async Task<CashRegisterSessionResponse> CloseCashRegisterSessionAsync(Guid businessId, Guid branchId,
+        Guid sessionId, CloseCashRegisterSessionRequest request, CancellationToken cancellationToken)
+    {
+        var profile = await GetOperatorAsync(businessId, branchId, cancellationToken);
+        if (decimal.Round(request.CountedCash, 2) != request.CountedCash)
+        {
+            throw new BusinessValidationException("Efectivo contado inválido", "El efectivo contado admite hasta dos decimales.");
+        }
+
+        await using var transaction = await dbContext.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        var session = await GetOpenSessionForUpdateAsync(businessId, branchId, sessionId, cancellationToken);
+        var response = (await ReadSessionAsync(businessId,
+            dbContext.CashRegisterSessions.Where(item => item.Id == session.Id), cancellationToken))!;
+
+        var now = DateTime.UtcNow;
+        session.Status = CashRegisterSession.ClosedStatus;
+        session.ClosedByUserId = profile.Id;
+        session.ClosedAt = now;
+        session.CountedCash = request.CountedCash;
+        session.ExpectedClosingAmount = response.Summary.ExpectedCash;
+        session.ClosingDifference = request.CountedCash - response.Summary.ExpectedCash;
+        session.Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
+        session.ClosingSummarySnapshot = JsonSerializer.Serialize(response.Summary, JsonSerializerOptions.Web);
+        session.UpdatedAt = now;
+        session.Version++;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        response.Status = session.Status;
+        response.ClosedByUserId = session.ClosedByUserId;
+        response.ClosedAt = session.ClosedAt;
+        response.CountedCash = session.CountedCash;
+        response.ClosingDifference = session.ClosingDifference;
+        response.Notes = session.Notes;
+        response.Version = session.Version;
+        return response;
+    }
+
+    public async Task LockOpenSessionAsync(Guid businessId, Guid branchId, Guid sessionId, CancellationToken cancellationToken)
+    {
+        await GetOpenSessionForUpdateAsync(businessId, branchId, sessionId, cancellationToken);
+    }
+
+    private async Task<CashRegisterSession> GetOpenSessionForUpdateAsync(Guid businessId, Guid branchId, Guid sessionId,
+        CancellationToken cancellationToken)
+    {
+        // Hold the same row lock for checkout, movements and closing until their transaction commits.
+        var session = await dbContext.FindCashRegisterSessionForUpdateAsync(businessId, branchId, sessionId, cancellationToken)
+            ?? throw new NotFoundException("Turno no encontrado", "No existe un turno con ese identificador en la sede.");
+
+        if (session.Status != CashRegisterSession.OpenStatus)
+        {
+            throw new ConflictException("Turno cerrado", "El turno de caja ya está cerrado.");
+        }
+
+        return session;
+    }
+
     public async Task<List<CashRegisterMovementResponse>> GetCashRegisterMovementsAsync(Guid businessId, Guid branchId,
         Guid sessionId, CancellationToken cancellationToken)
     {
@@ -87,11 +158,8 @@ public class CashRegisterSessionService(IMiPosDbContext dbContext, IProfileServi
         Guid sessionId, CreateCashRegisterMovementRequest request, CancellationToken cancellationToken)
     {
         var profile = await GetOperatorAsync(businessId, branchId, cancellationToken);
-        var session = await FindSessionAsync(businessId, branchId, sessionId, cancellationToken);
-        if (session.Status != CashRegisterSession.OpenStatus)
-        {
-            throw new ConflictException("Turno cerrado", "Solo puedes registrar movimientos en un turno abierto.");
-        }
+        await using var transaction = await dbContext.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        await LockOpenSessionAsync(businessId, branchId, sessionId, cancellationToken);
 
         if ((CashRegisterMovementType)request.MovementTypeId is not
             (CashRegisterMovementType.ManualIncome or CashRegisterMovementType.Withdrawal))
@@ -121,6 +189,7 @@ public class CashRegisterSessionService(IMiPosDbContext dbContext, IProfileServi
 
         dbContext.CashRegisterMovements.Add(movement);
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return ToMovementResponse(movement);
     }
 
@@ -156,20 +225,63 @@ public class CashRegisterSessionService(IMiPosDbContext dbContext, IProfileServi
         return profile;
     }
 
-    private async Task<CashRegisterSessionResponse?> ReadCurrentSessionAsync(Guid businessId, Guid branchId,
+    private async Task<CashRegisterSessionResponse?> ReadSessionAsync(Guid businessId, IQueryable<CashRegisterSession> sessions,
         CancellationToken cancellationToken)
     {
         var current = await (
-            from session in OpenSessions(businessId).AsNoTracking()
-            join register in MainRegister(businessId, branchId).AsNoTracking()
+            from session in sessions.AsNoTracking()
+            join register in dbContext.CashRegisters.AsNoTracking()
                 on new { Id = session.CashRegisterId, session.BusinessId } equals new { register.Id, register.BusinessId }
             join responsible in dbContext.Users.AsNoTracking()
                 on new { Id = session.ResponsibleUserId, session.BusinessId } equals new { responsible.Id, responsible.BusinessId }
-            select new { Session = session, Register = register, responsible.FirstName, responsible.LastName })
-            .SingleOrDefaultAsync(cancellationToken);
+            select new
+            {
+                Session = session,
+                Register = register,
+                responsible.FirstName,
+                responsible.LastName,
+                TotalSold = dbContext.Sales.Where(sale => sale.BusinessId == businessId && sale.CashRegisterSessionId == session.Id &&
+                    sale.Status == Sale.ConfirmedStatus && sale.Type == Sale.SaleType).Sum(sale => sale.Total),
+                CashSales = dbContext.Payments.Where(payment => payment.BusinessId == businessId &&
+                    payment.CashRegisterSessionId == session.Id && payment.Status == Payment.ApprovedStatus &&
+                    (payment.Type == Payment.ChargeType || payment.Type == Payment.ReversalType) &&
+                    payment.PaymentMethodCodeSnapshot == PaymentMethod.CashCode)
+                    .Sum(payment => payment.Type == Payment.ReversalType ? -payment.Amount : payment.Amount),
+                TransferSales = dbContext.Payments.Where(payment => payment.BusinessId == businessId &&
+                    payment.CashRegisterSessionId == session.Id && payment.Status == Payment.ApprovedStatus &&
+                    (payment.Type == Payment.ChargeType || payment.Type == Payment.ReversalType) &&
+                    payment.PaymentMethodCodeSnapshot == PaymentMethod.BankTransferCode)
+                    .Sum(payment => payment.Type == Payment.ReversalType ? -payment.Amount : payment.Amount),
+                ManualIncome = dbContext.CashRegisterMovements.Where(movement => movement.BusinessId == businessId &&
+                    movement.CashRegisterSessionId == session.Id && movement.MovementTypeId == (int)CashRegisterMovementType.ManualIncome)
+                    .Sum(movement => movement.Amount),
+                ManualWithdrawals = dbContext.CashRegisterMovements.Where(movement => movement.BusinessId == businessId &&
+                    movement.CashRegisterSessionId == session.Id && movement.MovementTypeId == (int)CashRegisterMovementType.Withdrawal)
+                    .Sum(movement => movement.Amount)
+            }).SingleOrDefaultAsync(cancellationToken);
 
-        return current is null ? null : ToResponse(current.Session, current.Register, current.FirstName, current.LastName);
+        if (current is null)
+        {
+            return null;
+        }
+
+        var response = ToResponse(current.Session, current.Register, current.FirstName, current.LastName);
+        response.Summary = new CashRegisterSummaryResponse
+        {
+            TotalSold = current.TotalSold,
+            CashSales = current.CashSales,
+            TransferSales = current.TransferSales,
+            ManualIncome = current.ManualIncome,
+            ManualWithdrawals = current.ManualWithdrawals,
+            ExpectedCash = current.Session.OpeningAmount + current.CashSales + current.ManualIncome - current.ManualWithdrawals
+        };
+
+        return response;
     }
+
+    private IQueryable<CashRegisterSession> CurrentSession(Guid businessId, Guid branchId) =>
+        OpenSessions(businessId).Where(session => MainRegister(businessId, branchId)
+            .Any(register => register.Id == session.CashRegisterId));
 
     private IQueryable<CashRegister> MainRegister(Guid businessId, Guid branchId) =>
         dbContext.CashRegisters.Where(register => register.BusinessId == businessId && register.BranchId == branchId &&
@@ -193,6 +305,7 @@ public class CashRegisterSessionService(IMiPosDbContext dbContext, IProfileServi
         Status = session.Status,
         OpeningAmount = session.OpeningAmount,
         OpenedAt = session.OpenedAt,
+        Summary = new CashRegisterSummaryResponse { ExpectedCash = session.OpeningAmount },
         Version = session.Version
     };
 }

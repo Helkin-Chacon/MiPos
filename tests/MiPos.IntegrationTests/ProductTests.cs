@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using MiPos.Api.Responses;
+using MiPos.Application.CashRegisters.Responses;
 using MiPos.Application.Catalog.Requests;
 using MiPos.Application.Catalog.Responses;
 using MiPos.Application.Common.Responses;
@@ -11,6 +12,7 @@ using MiPos.Application.Inventory.Responses;
 using MiPos.Application.Orders.Responses;
 using MiPos.Application.Organization.Requests;
 using MiPos.Application.Organization.Responses;
+using MiPos.Application.Payments.Responses;
 using MiPos.Application.RestaurantTables.Responses;
 using MiPos.Domain.Constants.Catalog;
 using MiPos.Domain.Constants.Identity;
@@ -574,6 +576,9 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
             tableId = table.Id,
             items = new[] { new { productId = product.Id, quantity = 1m, notes = new string('a', 501) } }
         };
+        using var missingDeviceTime = await client.PostAsJsonAsync(ordersPath, invalidNotesRequest);
+        await ErrorHandlingTests.AssertApiError(missingDeviceTime, 400);
+        client.DefaultRequestHeaders.Add("X-Device-DateTime", "2026-12-22T14:35:00-05:00");
         using var invalidNotes = await client.PostAsJsonAsync(ordersPath, invalidNotesRequest);
         await ErrorHandlingTests.AssertApiError(invalidNotes, 422);
 
@@ -611,6 +616,207 @@ public class ProductTests(MiPosApiFactory factory) : IClassFixture<MiPosApiFacto
         Assert.Equal(2, occupiedTable.CurrentOrder.Items.Count);
         Assert.Equal("Sin cebolla, por favor.", occupiedTable.CurrentOrder.Items[0].Notes);
         Assert.Null(occupiedTable.CurrentOrder.Items[1].Notes);
+
+        var addedAt = new DateTime(2026, 12, 22, 19, 35, 0, DateTimeKind.Utc);
+        Assert.All(order.Items, item =>
+        {
+            Assert.NotEqual(Guid.Empty, item.AddedBy.UserId);
+            Assert.Equal("Ana Ruiz", item.AddedBy.Name);
+            Assert.Equal("Superadministrador", item.AddedBy.RoleName);
+            Assert.Equal(addedAt, item.AddedAt);
+        });
+
+        var itemsPath = $"{ordersPath}/{order.Id}/items";
+        client.DefaultRequestHeaders.Remove("X-Device-DateTime");
+        client.DefaultRequestHeaders.Add("X-Device-DateTime", "2026-12-22T14:42:00-05:00");
+        using var added = await client.PostAsJsonAsync(itemsPath,
+            new { productId = product.Id, quantity = 1m, notes = "Extra" });
+        var updated = await ReadAsync<OrderResponse>(added, HttpStatusCode.OK);
+        Assert.Equal(26000m, updated.Total);
+        Assert.Equal(3, updated.Items.Count);
+        Assert.Equal(order.Version + 1, updated.Version);
+        Assert.Equal(new DateTime(2026, 12, 22, 19, 42, 0, DateTimeKind.Utc), updated.Items[2].AddedAt);
+        Assert.Equal(updated.Items[0].AddedBy.UserId, updated.Items[2].AddedBy.UserId);
+
+        var removePath = $"{itemsPath}/{order.Items[1].Id}";
+        using var removed = await client.DeleteAsync(removePath);
+        var remaining = await ReadAsync<OrderResponse>(removed, HttpStatusCode.OK);
+        Assert.Equal(18000m, remaining.Total);
+        Assert.Equal(updated.Version + 1, remaining.Version);
+        Assert.Equal("CANCELED", await database.Orders.Where(item => item.Id == order.Id).SelectMany(item => item.Items)
+            .Where(item => item.Id == order.Items[1].Id).Select(item => item.Status).SingleAsync());
+
+        using var refreshed = await client.GetAsync(tablesPath);
+        var refreshedTable = Assert.Single(await ReadAsync<List<OperationTableResponse>>(refreshed, HttpStatusCode.OK));
+        Assert.Equal(remaining.Version, refreshedTable.CurrentOrder!.Version);
+        Assert.Equal(remaining.Total, refreshedTable.CurrentOrder.Total);
+        Assert.Equal(updated.Items[2].AddedAt, refreshedTable.CurrentOrder.Items[1].AddedAt);
+        Assert.Equal("Superadministrador", refreshedTable.CurrentOrder.Items[1].AddedBy.RoleName);
+        await AssertCashCheckoutAsync(client, database, remaining, table.Id);
+        await AssertTakeawayAndPackagingAsync(client, database, table.Id, product.Id, combo.Id);
+    }
+
+    private static async Task AssertCashCheckoutAsync(HttpClient client, MiPosDbContext database,
+        OrderResponse order, Guid tableId)
+    {
+        var paymentPath = $"/api/v1/orders/{order.Id}/payments";
+        using var closedRegister = await client.PostAsJsonAsync(paymentPath, new { amountReceived = 20000m });
+        await ErrorHandlingTests.AssertApiError(closedRegister, 409);
+        Assert.False(await database.Sales.AnyAsync(sale => sale.OrderId == order.Id));
+
+        using var opened = await client.PostAsJsonAsync("/api/v1/cash-register-sessions", new { openingAmount = 0m });
+        var session = await ReadAsync<CashRegisterSessionResponse>(opened, HttpStatusCode.Created);
+        using var insufficient = await client.PostAsJsonAsync(paymentPath, new { amountReceived = 17999m });
+        await ErrorHandlingTests.AssertApiError(insufficient, 422);
+        Assert.False(await database.Sales.AnyAsync(sale => sale.OrderId == order.Id));
+        Assert.Equal("OPEN", await database.Orders.Where(item => item.Id == order.Id)
+            .Select(item => item.Status).SingleAsync());
+
+        var attempts = await Task.WhenAll(client.PostAsJsonAsync(paymentPath, new { amountReceived = 20000m }),
+            client.PostAsJsonAsync(paymentPath, new { amountReceived = 20000m }));
+        using var first = attempts[0];
+        using var second = attempts[1];
+        var created = Assert.Single(attempts, response => response.StatusCode == HttpStatusCode.Created);
+        Assert.Single(attempts, response => response.StatusCode == HttpStatusCode.Conflict);
+        var result = await ReadAsync<PayOrderResponse>(created, HttpStatusCode.Created);
+        Assert.Equal((order.Id, session.Id, 18000m, (decimal?)20000m, (decimal?)2000m),
+            (result.OrderId, result.CashRegisterSessionId, result.AmountPaid, result.AmountReceived, result.ChangeGiven));
+
+        var sale = await database.Sales.AsNoTracking().Include(item => item.Items).SingleAsync(item => item.OrderId == order.Id);
+        Assert.Equal((result.SaleId, session.Id, session.BranchId, 18000m, "CONFIRMED"),
+            (sale.Id, sale.CashRegisterSessionId, sale.BranchId, sale.Total, sale.Status));
+        Assert.Equal(order.Items.Select(item => (item.Id, item.UnitPrice, item.LineTotal)),
+            sale.Items.OrderBy(item => item.LineNumber).Select(item => (item.OrderItemId!.Value, item.UnitPrice, item.LineTotal)));
+        var payment = await database.Payments.AsNoTracking().SingleAsync(item => item.SaleId == sale.Id);
+        Assert.Equal((result.PaymentId, session.Id, 18000m, "CASH", "APPROVED"),
+            (payment.Id, payment.CashRegisterSessionId, payment.Amount, payment.PaymentMethodCodeSnapshot, payment.Status));
+        Assert.Equal(20000m, payment.AmountTendered);
+        Assert.Equal(2000m, payment.ChangeGiven);
+        Assert.False(await database.CashRegisterMovements.AnyAsync(item => item.CashRegisterSessionId == session.Id));
+
+        using var current = await client.GetAsync("/api/v1/cash-register-sessions/current");
+        var summary = (await ReadAsync<CashRegisterSessionResponse>(current, HttpStatusCode.OK)).Summary;
+        Assert.Equal((18000m, 18000m, 0m, 0m, 0m, 18000m), (summary.TotalSold, summary.CashSales,
+            summary.TransferSales, summary.ManualIncome, summary.ManualWithdrawals, summary.ExpectedCash));
+
+        var closed = await database.Orders.AsNoTracking().SingleAsync(item => item.Id == order.Id);
+        Assert.Equal("CLOSED", closed.Status);
+        Assert.Equal(session.OpenedByUserId, closed.ClosedByUserId);
+        Assert.NotNull(closed.ClosedAt);
+        using var tables = await client.GetAsync("/api/v1/tables/operation");
+        var table = Assert.Single(await ReadAsync<List<OperationTableResponse>>(tables, HttpStatusCode.OK),
+            item => item.Id == tableId);
+        Assert.True(table.IsAvailable);
+        Assert.Null(table.CurrentOrder);
+
+        using var openedTransferOrder = await client.PostAsJsonAsync("/api/v1/orders", new
+        {
+            tableId,
+            items = new[] { new { productId = order.Items[0].ProductId, quantity = 1 } }
+        });
+        var transferOrder = await ReadAsync<OrderResponse>(openedTransferOrder, HttpStatusCode.Created);
+        using var transferred = await client.PostAsJsonAsync($"/api/v1/orders/{transferOrder.Id}/payments",
+            new { paymentMethodCode = "BANK_TRANSFER" });
+        var transfer = await ReadAsync<PayOrderResponse>(transferred, HttpStatusCode.Created);
+        Assert.Equal((session.Id, transferOrder.Total, "BANK_TRANSFER"),
+            (transfer.CashRegisterSessionId, transfer.AmountPaid, transfer.PaymentMethodCode));
+        Assert.Null(transfer.AmountReceived);
+        Assert.Null(transfer.ChangeGiven);
+
+        var transferredPayment = await database.Payments.AsNoTracking().SingleAsync(item => item.Id == transfer.PaymentId);
+        Assert.Equal((session.Id, transfer.AmountPaid, "BANK_TRANSFER"),
+            (transferredPayment.CashRegisterSessionId, transferredPayment.Amount, transferredPayment.PaymentMethodCodeSnapshot));
+        Assert.False(transferredPayment.AffectsCashRegisterSnapshot);
+        Assert.Null(transferredPayment.AmountTendered);
+        Assert.Null(transferredPayment.ChangeGiven);
+        Assert.Equal("CLOSED", await database.Orders.Where(item => item.Id == transferOrder.Id)
+            .Select(item => item.Status).SingleAsync());
+
+        using var updatedSession = await client.GetAsync("/api/v1/cash-register-sessions/current");
+        var updatedSummary = (await ReadAsync<CashRegisterSessionResponse>(updatedSession, HttpStatusCode.OK)).Summary;
+        Assert.Equal((18000m + transfer.AmountPaid, 18000m, transfer.AmountPaid, 18000m),
+            (updatedSummary.TotalSold, updatedSummary.CashSales, updatedSummary.TransferSales, updatedSummary.ExpectedCash));
+    }
+
+    private static async Task AssertTakeawayAndPackagingAsync(HttpClient client, MiPosDbContext database,
+        Guid tableId, Guid productId, Guid comboId)
+    {
+        const string ordersPath = "/api/v1/orders";
+        const string tablesPath = "/api/v1/tables/operation";
+        var branchId = await database.RestaurantTables.Where(table => table.Id == tableId)
+            .Select(table => table.BranchId).SingleAsync();
+        await database.Branches.Where(branch => branch.Id == branchId).ExecuteUpdateAsync(setters => setters
+            .SetProperty(branch => branch.PackagingChargeEnabled, true)
+            .SetProperty(branch => branch.PackagingChargeAmount, 2000m)
+            .SetProperty(branch => branch.PackagingChargeMode, "PER_TAKEAWAY_UNIT"));
+
+        using var created = await client.PostAsJsonAsync(ordersPath, new
+        {
+            tableId,
+            items = new[]
+            {
+                new { productId, quantity = 2m, isTakeaway = true },
+                new { productId = comboId, quantity = 1m, isTakeaway = false }
+            }
+        });
+        var order = await ReadAsync<OrderResponse>(created, HttpStatusCode.Created);
+        Assert.Equal((21, 20000m, 4000m, 24000m), (order.OrderTypeId, order.ProductsSubtotal, order.PackagingCharge, order.Total));
+        Assert.Equal(2m, Assert.Single(order.CategorySummary, item => item.Name == "Cafés").Quantity);
+        Assert.Equal(1m, Assert.Single(order.CategorySummary, item => item.Name == "Combos").Quantity);
+
+        var item = order.Items[0];
+        var orderPath = $"{ordersPath}/{order.Id}";
+        using var edited = await client.PatchAsJsonAsync($"{orderPath}/items/{item.Id}",
+            new { quantity = 3m, isTakeaway = false });
+        var updated = await ReadAsync<OrderResponse>(edited, HttpStatusCode.OK);
+        Assert.Equal((26000m, 0m, 26000m), (updated.ProductsSubtotal, updated.PackagingCharge, updated.Total));
+        Assert.Equal((item.UnitPrice, item.AddedAt, item.AddedBy.UserId),
+            (updated.Items[0].UnitPrice, updated.Items[0].AddedAt, updated.Items[0].AddedBy.UserId));
+        Assert.Equal(3m, Assert.Single(updated.CategorySummary, category => category.Name == "Cafés").Quantity);
+
+        using var all = await client.PatchAsJsonAsync($"{orderPath}/takeaway", new { isTakeaway = true });
+        var allTakeaway = await ReadAsync<OrderResponse>(all, HttpStatusCode.OK);
+        Assert.All(allTakeaway.Items, row => Assert.True(row.IsTakeaway));
+        Assert.Equal(8000m, allTakeaway.PackagingCharge);
+        Assert.Equal(21, allTakeaway.OrderTypeId);
+
+        await database.Branches.Where(branch => branch.Id == branchId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(branch => branch.PackagingChargeMode, "PER_ORDER"));
+        using var listed = await client.GetAsync(tablesPath);
+        var table = Assert.Single(await ReadAsync<List<OperationTableResponse>>(listed, HttpStatusCode.OK));
+        Assert.NotNull(table.CurrentOrder);
+        Assert.Equal((26000m, 2000m, 28000m),
+            (table.CurrentOrder.ProductsSubtotal, table.CurrentOrder.PackagingCharge, table.CurrentOrder.Total));
+
+        using var paid = await client.PostAsJsonAsync($"{orderPath}/payments", new { amountReceived = 30000m });
+        var payment = await ReadAsync<PayOrderResponse>(paid, HttpStatusCode.Created);
+        Assert.Equal(28000m, payment.AmountPaid);
+        var sale = await database.Sales.AsNoTracking().Include(sale => sale.Items).SingleAsync(sale => sale.Id == payment.SaleId);
+        Assert.Equal((26000m, 2000m, 28000m), (sale.Subtotal, sale.TotalCharges, sale.Total));
+        Assert.Contains("PER_ORDER", sale.ChargesSnapshot);
+        Assert.All(sale.Items, row => Assert.True(row.IsTakeaway));
+
+        using var takeaway = await client.PostAsJsonAsync(ordersPath, new
+        {
+            orderTypeId = 22,
+            items = new[] { new { productId, quantity = 1m } }
+        });
+        var standalone = await ReadAsync<OrderResponse>(takeaway, HttpStatusCode.Created);
+        Assert.Equal(22, standalone.OrderTypeId);
+        Assert.Null(standalone.TableId);
+        Assert.True(Assert.Single(standalone.Items).IsTakeaway);
+
+        using var another = await client.PostAsJsonAsync(ordersPath, new
+        {
+            tableId,
+            items = new[] { new { productId, quantity = 1m } }
+        });
+        var orderToCancel = await ReadAsync<OrderResponse>(another, HttpStatusCode.Created);
+        using var canceled = await client.DeleteAsync($"{ordersPath}/{orderToCancel.Id}");
+        Assert.Equal("CANCELED", (await ReadAsync<OrderResponse>(canceled, HttpStatusCode.OK)).Status);
+        using var available = await client.GetAsync(tablesPath);
+        Assert.True(Assert.Single(await ReadAsync<List<OperationTableResponse>>(available, HttpStatusCode.OK)).IsAvailable);
+        Assert.False(await database.Sales.AnyAsync(sale => sale.OrderId == orderToCancel.Id));
     }
 
     private static CreateProductRequest NewProduct(Guid categoryId, string name, string? barcode = null) => new()

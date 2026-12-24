@@ -13,5 +13,11 @@ public class CashRegisterSessionResponse
     public string Status { get; set; } = string.Empty;
     public decimal OpeningAmount { get; set; }
     public DateTime OpenedAt { get; set; }
+    public CashRegisterSummaryResponse Summary { get; set; } = new();
+    public Guid? ClosedByUserId { get; set; }
+    public DateTime? ClosedAt { get; set; }
+    public decimal? CountedCash { get; set; }
+    public decimal? ClosingDifference { get; set; }
+    public string? Notes { get; set; }
     public long Version { get; set; }
 }
